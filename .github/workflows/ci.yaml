@@ -10,28 +10,29 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with: { fetch-depth: 0, persist-credentials: false }
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 24, cache: npm, cache-dependency-path: frontend/package-lock.json }
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with: { python-version: "3.12" }
       - name: Secrets
         run: docker run --rm -v "$PWD:/w:ro" zricethezav/gitleaks:v8.28.0 git /w --config /w/.gitleaks.toml --no-banner --redact
       - name: Policy tests
         run: |
-          opa() { docker run --rm -v "$PWD/policies:/p:ro" openpolicyagent/opa:1.23.2-static "$@"; }
+          opa() { docker run --rm -v "$PWD/policies:/p:ro" openpolicyagent/opa:1.23.3-static "$@"; }
           opa check --strict /p/platform /p/design_rules /p/system
           opa test /p/platform
           opa test /p/design_rules
           opa test /p/retail /p/invariants
       - name: Backend lint, types and dependencies
         run: |
-          pip install -q ruff bandit pip-audit
-          ruff check --config backend/pyproject.toml backend/src backend/tests backend/migrations
-          ruff check lab scripts
-          bandit -q -r backend/src lab/src sandbox -ll -s B108
-          pip-audit -r lab/requirements.txt
+          pip install -q ruff==0.17.8 bandit pip-audit
+          (cd backend && ruff check src tests migrations)
+          ruff check lab scripts sandbox infra/keys
+          bandit -q -r backend/src lab/src sandbox -ll -s B104,B108   # servers in containers listen on every address; a status file is in /tmp
+          # CVE-2026-137940: pillow comes with fastembed. The flaw is in image arithmetic, and no image is ever opened. No fix exists yet; remove this when one does.
+          for lock in backend lab sandbox sandbox/job; do pip-audit --disable-pip --ignore-vuln CVE-2026-137940 --require-hashes -r "$lock/requirements.lock"; done
       - name: Frontend
         working-directory: frontend
         run: npm ci --no-audit --no-fund && npx tsc --noEmit && npx eslint src --quiet && npx vitest run && npm audit --omit=dev --audit-level=high
@@ -39,19 +40,22 @@ jobs:
         run: python scripts/sync_diagrams.py --check
       - name: Helm and Terraform
         run: |
-          docker run --rm -v "$PWD/infra/helm:/w:ro" alpine/helm:3.19.0 template demo /w/iam-architect --set bundlePublicKey=x | docker run --rm -i ghcr.io/yannh/kubeconform:v0.7.0 -strict -summary -
-          docker run --rm -v "$PWD/infra/terraform:/w" -w /w --entrypoint sh hashicorp/terraform:1.15.0 -c 'terraform fmt -check && terraform init -backend=false -input=false && terraform validate'
+          docker run --rm -v "$PWD/infra/helm:/w:ro" alpine/helm:3.19.0 template demo /w/iam-architect --set 'bundlePublicKey=x,backup.host=db,backup.recipient=age1x,monitoring.enabled=true,networkPolicy.apiServer.cidrs={10.0.0.1/32}' > "$RUNNER_TEMP/chart.yaml"
+          docker run --rm -i ghcr.io/yannh/kubeconform:v0.7.0 -strict -summary -ignore-missing-schemas - < "$RUNNER_TEMP/chart.yaml"
+          sed -n '/^kind: PrometheusRule/,/^---/p' "$RUNNER_TEMP/chart.yaml" | sed -e '1,/^spec:/d' -e '/^---/d' -e 's/^  //' > "$RUNNER_TEMP/rules.yaml"
+          docker run --rm --entrypoint promtool -v "$RUNNER_TEMP:/r:ro" prom/prometheus:v3.5.0 check rules /r/rules.yaml
+          docker run --rm -v "$PWD/infra/terraform:/w" -w /w --entrypoint sh hashicorp/terraform:1.17.3 -c 'terraform fmt -check && terraform init -backend=false -input=false && terraform validate'
 
   platform:
     needs: checks
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with: { persist-credentials: false }
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with: { python-version: "3.12" }
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 24 }
       - name: Start the platform with the identity lab
         run: python scripts/dev.py up --lab
@@ -67,3 +71,37 @@ jobs:
       - name: Logs
         if: failure()
         run: docker compose --profile lab logs --tail=80
+
+  images:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - name: Build and scan every image
+        run: python3 scripts/scan_images.py --build
+
+  cluster:
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 24 }
+      - name: Install the production chart on a two-node cluster
+        run: python scripts/cluster.py up
+      - name: The complete journey in a browser
+        run: |
+          DEMO_PASSWORD="$(python scripts/cluster.py password)"
+          export DEMO_PASSWORD CLUSTER=1
+          cd e2e && npm ci --no-audit --no-fund && node platform.mjs
+      - name: Network, sandbox, certificates, jobs, restore and failures
+        run: python scripts/cluster_checks.py
+      - name: State of the cluster
+        if: failure()
+        run: python scripts/cluster.py kubectl get pods,events -A

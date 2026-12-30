@@ -1,0 +1,126 @@
+# Accepted exceptions. Each one names the file it applies to and ends on a date, after which the scan fails again.
+# A new weakness in the same file is not covered and makes the scan fail.
+#
+# Both programs are the newest releases of their makers, built with an older version of Go. They run only inside a
+# sandbox job, which has no network, no credentials and no root, and only check files ("terraform validate").
+vulnerabilities:
+  - id: CVE-2026-111943
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0]
+    expired_at: 2027-03-31
+    statement: Newest Keycloak provider, 5.12.0. Runs only in a sandbox job without network.
+  - id: CVE-2026-25679
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0]
+    expired_at: 2027-03-31
+    statement: Newest Keycloak provider, 5.12.0. Runs only in a sandbox job without network.
+  - id: CVE-2026-27137
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0]
+    expired_at: 2027-03-31
+    statement: Newest Keycloak provider, 5.12.0. Runs only in a sandbox job without network.
+  - id: CVE-2026-27145
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0]
+    expired_at: 2027-03-31
+    statement: Newest Keycloak provider, 5.12.0. Runs only in a sandbox job without network.
+  - id: CVE-2026-32280
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0]
+    expired_at: 2027-03-31
+    statement: Newest Keycloak provider, 5.12.0. Runs only in a sandbox job without network.
+  - id: CVE-2026-32281
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0]
+    expired_at: 2027-03-31
+    statement: Newest Keycloak provider, 5.12.0. Runs only in a sandbox job without network.
+  - id: CVE-2026-32283
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0]
+    expired_at: 2027-03-31
+    statement: Newest Keycloak provider, 5.12.0. Runs only in a sandbox job without network.
+  - id: CVE-2026-33810
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0]
+    expired_at: 2027-03-31
+    statement: Newest Keycloak provider, 5.12.0. Runs only in a sandbox job without network.
+  - id: CVE-2026-33811
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0]
+    expired_at: 2027-03-31
+    statement: Newest Keycloak provider, 5.12.0. Runs only in a sandbox job without network.
+  - id: CVE-2026-33814
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0]
+    expired_at: 2027-03-31
+    statement: Newest Keycloak provider, 5.12.0. Runs only in a sandbox job without network.
+  - id: CVE-2026-33818
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0]
+    expired_at: 2027-03-31
+    statement: Newest Keycloak provider, 5.12.0. Runs only in a sandbox job without network.
+  - id: CVE-2026-39820
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0]
+    expired_at: 2027-03-31
+    statement: Newest Keycloak provider, 5.12.0. Runs only in a sandbox job without network.
+  - id: CVE-2026-39821
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0]
+    expired_at: 2027-03-31
+    statement: Newest Keycloak provider, 5.12.0. Runs only in a sandbox job without network.
+  - id: CVE-2026-39822
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0]
+    expired_at: 2027-03-31
+    statement: Newest Keycloak provider, 5.12.0. Runs only in a sandbox job without network.
+  - id: CVE-2026-39836
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0]
+    expired_at: 2027-03-31
+    statement: Newest Keycloak provider, 5.12.0. Runs only in a sandbox job without network.
+  - id: CVE-2026-42499
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0]
+    expired_at: 2027-03-31
+    statement: Newest Keycloak provider, 5.12.0. Runs only in a sandbox job without network.
+  - id: CVE-2026-42504
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0]
+    expired_at: 2027-03-31
+    statement: Newest Keycloak provider, 5.12.0. Runs only in a sandbox job without network.
+  - id: CVE-2026-46600
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0]
+    expired_at: 2027-03-31
+    statement: Newest Keycloak provider, 5.12.0. Runs only in a sandbox job without network.
+  - id: CVE-2026-56853
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0]
+    expired_at: 2027-03-31
+    statement: Newest Keycloak provider, 5.12.0. Runs only in a sandbox job without network.
+  - id: CVE-2026-56858
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0]
+    expired_at: 2027-03-31
+    statement: Newest Keycloak provider, 5.12.0. Runs only in a sandbox job without network.
+  - id: CVE-2026-56859
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0]
+    expired_at: 2027-03-31
+    statement: Newest Keycloak provider, 5.12.0. Runs only in a sandbox job without network.
+  - id: CVE-2026-56860
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0]
+    expired_at: 2027-03-31
+    statement: Newest Keycloak provider, 5.12.0. Runs only in a sandbox job without network.
+  - id: CVE-2026-56862
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0]
+    expired_at: 2027-03-31
+    statement: Newest Keycloak provider, 5.12.0. Runs only in a sandbox job without network.
+  - id: CVE-2026-78667
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0]
+    expired_at: 2027-03-31
+    statement: Newest Keycloak provider, 5.12.0. Runs only in a sandbox job without network.
+  - id: CVE-2026-78669
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0]
+    expired_at: 2027-03-31
+    statement: Newest Keycloak provider, 5.12.0. Runs only in a sandbox job without network.
+  - id: CVE-2026-97031
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0]
+    expired_at: 2027-03-31
+    statement: Newest Keycloak provider, 5.12.0. Runs only in a sandbox job without network.
+  - id: CVE-2026-97044
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0, usr/local/bin/terraform]
+    expired_at: 2027-03-31
+    statement: Newest releases. Both run only in a sandbox job without network.
+  - id: CVE-2026-97048
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0, usr/local/bin/terraform]
+    expired_at: 2027-03-31
+    statement: Newest releases. Both run only in a sandbox job without network.
+  - id: CVE-2026-97049
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0, usr/local/bin/terraform]
+    expired_at: 2027-03-31
+    statement: Newest releases. Both run only in a sandbox job without network.
+  - id: CVE-2026-97053
+    paths: [opt/mirror/registry.terraform.io/keycloak/keycloak/5.12.0/linux_amd64/terraform-provider-keycloak_v5.12.0, usr/local/bin/terraform]
+    expired_at: 2027-03-31
+    statement: Newest releases. Both run only in a sandbox job without network.

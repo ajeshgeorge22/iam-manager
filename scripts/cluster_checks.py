@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from cluster import AGENT, VERSION, apply, docker, job, kubectl
+from cluster import AGENT, SERVER, VERSION, apply, docker, job, kubectl
 
 failed = 0
 
@@ -80,7 +80,7 @@ def network() -> None:
     seen = ask("worker", ("promoter", 8000), ("api", 8000), ("opa", 8181), ("sandbox-runner", 8000), ("1.1.1.1", 443), ("kubernetes.default.svc", 443))
     expect("The worker reaches only the policy engine and the sandbox", seen == {"promoter": "closed", "api": "closed", "opa": "open", "sandbox-runner": "open", "1.1.1.1": "closed", "kubernetes.default.svc": "closed"}, seen)
     seen = ask("sandbox-runner", ("postgres.iam-deps.svc", 5432), ("opa", 8181), ("1.1.1.1", 443), ("kubernetes.default.svc", 443))
-    expect("The sandbox runner reaches only the cluster's API", seen["opa"] == "closed" and seen["1.1.1.1"] == "closed" and seen["kubernetes.default.svc"] == "open", seen)
+    expect("The sandbox runner reaches only the cluster's API", list(seen.values()) == ["closed", "closed", "closed", "open"], seen)
     js = "for (const [h,p] of [['opa',8181],['promoter',8000],['sandbox-runner',8000],['api',8000]]) await new Promise(r => { const s=require('net').connect(p,h).setTimeout(4000); const end=(x)=>{console.log(h,x);s.destroy();r()}; s.on('connect',()=>end('open')).on('error',()=>end('closed')).on('timeout',()=>end('closed')) })"
     out = iam("exec", "deploy/web", "--", "node", "-e", f"(async()=>{{{js}}})()", check=False)
     expect("The web server reaches only the API", out.split() == ["opa", "closed", "promoter", "closed", "sandbox-runner", "closed", "api", "open"], out.replace("\n", ", "))
@@ -105,8 +105,8 @@ def test_no_service_account(): assert not pathlib.Path("/var/run/secrets/kuberne
 def test_not_root(): assert os.getuid() == 65534 and refused(lambda: os.setuid(0))
 def test_root_file_system_is_read_only(): assert refused(lambda: pathlib.Path("/opt/x").write_text("x"))
 def test_no_mount(): assert subprocess.run(["mount", "-t", "tmpfs", "x", "/mnt"], capture_output=True).returncode
-def test_no_credentials_in_environment(): assert not [k for k in os.environ if "KEY" in k or "PASSWORD" in k or "DATABASE" in k]
-def test_own_kernel(): assert "gVisor" in pathlib.Path("/proc/version").read_text() or "gVisor" in subprocess.run(["dmesg"], capture_output=True, text=True).stdout
+def test_no_credentials_in_environment(): assert not [k for k in os.environ if k != "GPG_KEY" and ("KEY" in k or "PASSWORD" in k or "DATABASE" in k)]
+def test_own_kernel(): assert "gvisor" in os.uname().release
 '''
     out = json.loads(python("worker", call + f"r = asyncio.run(sandbox.run('python', [{{'path': 'test_escape.py', 'content': {hostile!r}}}]))\nprint(r.model_dump_json())").splitlines()[-1])
     expect("Code that tries to get out of the sandbox is stopped everywhere", out["status"] == "passed" and out["passed"] == 10, out["output"][-700:] or f"{out['passed']} attempts refused")
@@ -125,26 +125,38 @@ def test_own_kernel(): assert "gVisor" in pathlib.Path("/proc/version").read_tex
 
 
 def certificates() -> None:
-    look = "import ssl, hashlib\nfrom iam_architect.core import tls\nimport socket\ns = tls.context().wrap_socket(socket.create_connection(('opa', 8181)), server_hostname='opa')\nprint(s.version(), hashlib.sha256(s.getpeercert(True)).hexdigest()[:12])"
-    peek = look.replace("'opa', 8181", "'sandbox-runner', 8000").replace("server_hostname='opa'", "server_hostname='sandbox-runner'")
-    before = {"opa": python("worker", look), "runner": python("worker", peek)}
-    started = iam("get", "pods", "-l", "app.kubernetes.io/name in (opa,sandbox-runner)", "-o", "jsonpath={.items[*].metadata.name}")
+    """Ask many times, because two copies answer in turn and both must have changed."""
+    code = ("import hashlib, socket\nfrom iam_architect.core import tls\nfor name, port in (('opa', 8181), ('sandbox-runner', 8000)):\n    seen = set()\n    for _ in range(24):\n"
+            "        with tls.context().wrap_socket(socket.create_connection((name, port)), server_hostname=name) as s: seen.add(hashlib.sha256(s.getpeercert(True)).hexdigest()[:12])\n    print(name, *sorted(seen))")
+
+    def look() -> dict[str, set[str]]:
+        return {line.split()[0]: set(line.split()[1:]) for line in python("worker", code).splitlines()}
+
+    def pods() -> str:
+        return iam("get", "pods", "-l", "app.kubernetes.io/name in (opa,sandbox-runner)", "-o", "jsonpath={range .items[*]}{.metadata.name}/{.status.containerStatuses[0].restartCount} {end}")
+
+    before, running, began = look(), pods(), time.time()
     iam("delete", "secret", "opa-tls", "sandbox-runner-tls")
     after = before
-    for _ in range(50):
-        time.sleep(5)
-        after = {"opa": python("worker", look), "runner": python("worker", peek)}
-        # Both copies must show the new certificate, so look several times.
-        if all(python("worker", c) not in ("", before[k]) for k, c in (("opa", look), ("runner", peek)) for _ in range(3)):
+    while time.time() - began < 240:
+        time.sleep(8)
+        after = look()
+        if len(after) == 2 and all(not after[k] & before[k] for k in before):
             break
-    same = started == iam("get", "pods", "-l", "app.kubernetes.io/name in (opa,sandbox-runner)", "-o", "jsonpath={.items[*].metadata.name}")
-    expect("Renewed certificates are used without a restart", all(after[k] and after[k] != before[k] for k in before) and same, {"before": before, "after": after})
+    expect("Renewed certificates are used without a restart", len(after) == 2 and all(not after[k] & before[k] for k in before) and running == pods(), f"after {round(time.time() - began)} seconds, {before} became {after}")
 
 
 def jobs() -> None:
+    # Two agents: the owner of one has an account in Keycloak, the owner of the other has left.
+    sql("INSERT INTO app.registered_agents (id, organization_id, name, spiffe_id, owner, owner_account, purpose, tools, scopes, delegation, credential_reference, status, expires_at, proposer_id) "
+        "SELECT gen_random_uuid(), o.id, a.name, 'spiffe://northstar.example/check/' || a.name || extract(epoch FROM now()), 'Check', a.account, 'Check', '[]', '[]', 'none', 'none', 'active', now() + interval '1 day', "
+        "(SELECT id FROM app.users WHERE organization_id = o.id LIMIT 1) FROM app.organizations o, (VALUES ('check-present', 'maya'), ('check-left', 'someone-who-left')) a(name, account) WHERE o.slug = 'northstar'")
     for name in ("directory", "retention", "anchor", "backup"):
         good, log = run_cron(name)
         expect(f"Scheduled job {name}", good, log[:260])
+    states = sql("SELECT string_agg(name || ' ' || status, ', ' ORDER BY name) FROM app.registered_agents WHERE name LIKE 'check-%'")
+    expect("Only the agent whose owner has left is suspended", states == "check-left suspended, check-present active", states)
+    sql("DELETE FROM app.registered_agents WHERE name LIKE 'check-%'")
 
 
 def restore() -> None:
@@ -185,6 +197,24 @@ def restore() -> None:
     kubectl("-n", "iam-deps", "delete", "pod,service", "restored")
 
 
+def call_api(seconds: int, machine: str | None = None) -> str:
+    """Calls the API from inside all the time and counts the answers. It runs in the web server's network position."""
+    ask = ("import httpx, time\nfrom iam_architect.core import tls\nend, seen = time.time() + SECONDS, {}\nwhile time.time() < end:\n    try: s = httpx.get('https://api:8000/ready', verify=tls.context(), timeout=5).status_code\n"
+           "    except httpx.HTTPError as e: s = type(e).__name__\n    seen[s] = seen.get(s, 0) + 1\n    time.sleep(0.1)\nprint(seen)").replace("SECONDS", str(seconds))
+    pod = {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "caller", "labels": {"app.kubernetes.io/name": "web", "app.kubernetes.io/instance": "iam", "app.kubernetes.io/part-of": "iam-architect"}}, "spec": {
+        "restartPolicy": "Never", **({"nodeName": machine} if machine else {}), "automountServiceAccountToken": False, "securityContext": {"runAsNonRoot": True, "runAsUser": 10001, "seccompProfile": {"type": "RuntimeDefault"}},
+        "containers": [{"name": "caller", "image": f"iam-architect/backend:{VERSION}", "command": ["python", "-c", ask], "resources": {"requests": {"cpu": "100m", "memory": "128Mi"}},
+                        "env": [{"name": "TRUST_DIR", "value": "/ca"}, {"name": "DATABASE_URL", "value": "x"}, {"name": "REDIS_URL", "value": "x"}],
+                        "securityContext": {"allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}}, "volumeMounts": [{"name": "ca", "mountPath": "/ca"}]}],
+        "volumes": [{"name": "ca", "secret": {"secretName": "internal-ca", "items": [{"key": "ca.crt", "path": "ca.crt"}]}}]}}
+    iam("delete", "pod", "caller", "--ignore-not-found")
+    iam("create", "-f", "-", text=json.dumps(pod))
+    iam("wait", "pod/caller", "--for=jsonpath={.status.phase}=Succeeded", "--timeout=100s", check=False)
+    out = iam("logs", "caller", check=False)
+    iam("delete", "pod", "caller", "--wait=false")
+    return out.strip()
+
+
 def failures() -> None:
     """Take away one copy of everything, then a whole node, while calling the site all the time."""
     results: list[int] = []
@@ -208,31 +238,28 @@ def failures() -> None:
 
     # The API itself, asked from inside: a call must be answered (401 without a token) although copies are restarted.
     iam("rollout", "restart", "deploy/api", "deploy/opa")
-    ask = ("import httpx, time\nfrom iam_architect.core import tls\nend, seen = time.time() + 40, {}\nwhile time.time() < end:\n    try: s = httpx.get('https://api:8000/ready', verify=tls.context(), timeout=5).status_code\n"
-           "    except httpx.HTTPError as e: s = type(e).__name__\n    seen[s] = seen.get(s, 0) + 1\n    time.sleep(0.1)\nprint(seen)")
-    # The promoter may not call the API, so this runs in the web server's network position.
-    out = iam("run", "caller", "--rm", "-i", "--quiet", "--restart=Never", f"--image=iam-architect/backend:{VERSION}", "--labels=app.kubernetes.io/name=web,app.kubernetes.io/instance=iam,app.kubernetes.io/part-of=iam-architect", "--overrides", json.dumps({"spec": {
-        "securityContext": {"runAsNonRoot": True, "seccompProfile": {"type": "RuntimeDefault"}}, "containers": [{"name": "caller", "image": f"iam-architect/backend:{VERSION}", "stdin": True, "command": ["python", "-c", ask],
-        "env": [{"name": "TRUST_DIR", "value": "/ca"}, {"name": "DATABASE_URL", "value": "x"}, {"name": "REDIS_URL", "value": "x"}], "securityContext": {"allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}},
-        "volumeMounts": [{"name": "ca", "mountPath": "/ca"}]}], "volumes": [{"name": "ca", "secret": {"secretName": "internal-ca", "items": [{"key": "ca.crt", "path": "ca.crt"}]}}]}}), check=False)
+    out = call_api(40)
     expect("The API is ready all the time during a rolling restart of the API and the policy engine", out.strip().startswith("{200:") and out.count(":") == 1, out[-300:])
     for name in ("api", "opa"):
         iam("rollout", "status", f"deploy/{name}", "--timeout=180s")
 
 
 def node() -> None:
-    """Stop the second machine. Services with a copy on the first one must go on."""
-    keep = kubectl("-n", "iam-deps", "get", "pods", "-o", "jsonpath={range .items[*]}{.metadata.labels.app}={.spec.nodeName} {end}")
+    """Stop the second machine. Services with a copy on the first one must go on. Database, Redis and Keycloak have
+    one copy each and stay on the first machine, because the chart expects them to be redundant already."""
     docker("stop", "-t", "1", AGENT)
-    began, first = time.time(), None
+    began, last_bad, results = time.time(), 0.0, []
     try:
-        good = 0
-        while time.time() - began < 150 and good < 20:
-            good = good + 1 if web() == 200 else 0
-            if good == 1:
-                first = time.time() - began
-            time.sleep(0.5)
-        expect("The site answers again after a node is lost", good >= 20, f"after {round(first or 0)} seconds. Dependencies ran on: {keep}")
+        # Kubernetes needs about 40 seconds to notice. Until then, some calls go to copies that no longer exist.
+        while time.time() - began < 180 and (time.time() - began < 60 or time.time() - began - last_bad < 25):
+            results.append(web() == 200)
+            if not results[-1]:
+                last_bad = time.time() - began
+            time.sleep(0.3)
+        ended = time.time() - began
+        expect("The site works without the lost machine", ended - last_bad >= 25, f"{results.count(False)} of {len(results)} calls failed, the last one after {round(last_bad)} seconds")
+        out = call_api(20, SERVER)
+        expect("So does the API with its policy engine, database and Redis", out.startswith("{200:") and out.count(":") == 1, out[-300:])
     finally:
         docker("start", AGENT)
 

@@ -53,6 +53,7 @@ spec:
   template:
     metadata: { labels: { app: postgres } }
     spec:
+      nodeSelector: { kubernetes.io/hostname: iam-k3s-1 }   # the second machine is stopped in a test
       securityContext: { fsGroup: 999 }
       containers:
         - name: postgres
@@ -90,6 +91,7 @@ spec:
   template:
     metadata: { labels: { app: redis } }
     spec:
+      nodeSelector: { kubernetes.io/hostname: iam-k3s-1 }   # the second machine is stopped in a test
       securityContext: { runAsUser: 999, fsGroup: 999 }
       containers:
         - name: redis
@@ -114,6 +116,7 @@ spec:
   template:
     metadata: { labels: { app: keycloak } }
     spec:
+      nodeSelector: { kubernetes.io/hostname: iam-k3s-1 }   # the second machine is stopped in a test
       containers:
         - name: keycloak
           image: keycloak/keycloak:26.8.4

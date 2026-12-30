@@ -11,7 +11,7 @@ spec:
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
-metadata: { name: names-and-dependencies }
+metadata: { name: names-and-each-other }
 spec:
   podSelector:
     matchLabels: {{- toYaml $pods | nindent 6 }}
@@ -21,9 +21,19 @@ spec:
       ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
     # Each service decides itself whom it lets in; see the rules below.
     - to: [{ podSelector: { matchLabels: { app.kubernetes.io/part-of: iam-architect, app.kubernetes.io/instance: {{ .Release.Name }} } } }]
-    {{- with .Values.networkPolicy.dependencies }}
-    {{- toYaml . | nindent 4 }}
-    {{- end }}
+{{- with .Values.networkPolicy.dependencies }}
+---
+# The policy engine and the sandbox runner need neither a database nor the identity provider.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: dependencies }
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/instance: {{ $.Release.Name }} }
+    matchExpressions: [{ key: app.kubernetes.io/name, operator: In, values: [api, worker, promoter, web, migrate, maintenance, backup] }]
+  policyTypes: [Egress]
+  egress: {{- toYaml . | nindent 4 }}
+{{- end }}
 ---
 {{- $allowed := dict "api" (list "web") "promoter" (list "api" "opa") "opa" (list "api" "worker" "promoter") "sandbox-runner" (list "api" "worker") }}
 {{- range $target, $callers := $allowed }}
@@ -47,6 +57,8 @@ spec:
   podSelector: { matchLabels: { app.kubernetes.io/name: web, app.kubernetes.io/instance: {{ .Release.Name }} } }
   policyTypes: [Ingress]
   ingress: [{ from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .Values.networkPolicy.ingressNamespace }} } } }] }]
+{{- if .Values.sandbox.enabled }}
+{{- if not .Values.networkPolicy.apiServer.cidrs }}{{ fail "networkPolicy.apiServer.cidrs is required: the addresses of your control plane, for the sandbox runner" }}{{ end }}
 ---
 # Only the sandbox runner may reach the cluster's API.
 apiVersion: networking.k8s.io/v1
@@ -58,6 +70,7 @@ spec:
   egress:
     - to: [{{- range $i, $c := .Values.networkPolicy.apiServer.cidrs }}{{ if $i }}, {{ end }}{ ipBlock: { cidr: {{ $c | quote }} } }{{- end }}]
       ports: [{{- range $i, $p := .Values.networkPolicy.apiServer.ports }}{{ if $i }}, {{ end }}{ port: {{ $p }}, protocol: TCP }{{- end }}]
+{{- end }}
 {{- if ne .Values.llm.provider "scripted" }}
 ---
 # Only the worker calls the language model. Private addresses stay out of reach.

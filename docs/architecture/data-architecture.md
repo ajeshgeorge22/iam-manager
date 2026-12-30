@@ -130,13 +130,16 @@ The LangGraph PostgreSQL checkpointer creates tables without a tenant column. Ac
 
 ## 7. Retention
 
-These are recommendations. **No automatic deletion was built.**
+The job `retention` removes a closed request with everything that belongs to it, once it is older than `RETENTION_DAYS` (730 in the chart, off on a developer machine). It uses a database function that only the maintenance role may call. The request behind the live policy is kept, and the removal itself is an audit event with the hashes of the removed versions and the decisions on them.
 
-| Data | Default |
+| Data | Kept |
 |---|---|
-| Checkpoints | 30 days after a run ends |
+| Requests, designs, approvals, checkpoints | Until the retention job removes them |
+| Audit events | Never removed, because each one contains the hash of the one before |
 | Prompt text | Not stored |
-| Artifacts, approvals, audit events | Kept for the life of the demo |
+| Backups | 14 days |
 | Redis data | Temporary; safe to lose |
 
-If Redis is lost, queued jobs are rebuilt from request status in PostgreSQL. A production deployment must set its own retention periods, encryption and backup policy.
+A person's name in an audit event therefore stays. Take that into account in the data protection review.
+
+If Redis is lost, queued jobs are rebuilt from request status in PostgreSQL. Encryption on disk is the task of the database service.

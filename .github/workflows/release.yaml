@@ -1,0 +1,41 @@
+# A tag such as v0.2.0 builds the images, scans them, and publishes them with a list of contents and a signature.
+name: Release
+on:
+  push: { tags: ["v*"] }
+permissions: { contents: read }
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions: { contents: read, packages: write, id-token: write }
+    strategy:
+      matrix:
+        include:
+          - { name: backend, context: ".", file: backend/Dockerfile, target: runtime }
+          - { name: web, context: frontend, file: frontend/Dockerfile, target: "" }
+          - { name: sandbox-job, context: ".", file: sandbox/job/Dockerfile, target: "" }
+          - { name: sandbox-runner-k8s, context: ".", file: sandbox/Dockerfile, target: kubernetes }
+          - { name: ops, context: ".", file: infra/ops/Dockerfile, target: "" }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - id: names
+        env: { REPOSITORY: "${{ github.repository }}", NAME: "${{ matrix.name }}", TAG: "${{ github.ref_name }}" }
+        run: echo "image=ghcr.io/$(echo "$REPOSITORY" | tr '[:upper:]' '[:lower:]')/$NAME:${TAG#v}" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with: { context: "${{ matrix.context }}", file: "${{ matrix.file }}", target: "${{ matrix.target }}", load: true, tags: "scan:local" }
+      - name: Scan before anything is published
+        run: docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/.trivyignore.yaml:/ignore.yaml:ro" aquasec/trivy:0.77.0 image -q --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --ignorefile /ignore.yaml --exit-code 1 scan:local
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - id: push
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with: { context: "${{ matrix.context }}", file: "${{ matrix.file }}", target: "${{ matrix.target }}", push: true, sbom: true, provenance: mode=max, tags: "${{ steps.names.outputs.image }}" }
+      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
+      - name: Sign
+        env: { IMAGE: "${{ steps.names.outputs.image }}", DIGEST: "${{ steps.push.outputs.digest }}" }
+        run: |
+          cosign sign --yes "${IMAGE%:*}@${DIGEST}"
+          echo "\`${IMAGE%:*}@${DIGEST}\`" >> "$GITHUB_STEP_SUMMARY"

@@ -94,8 +94,8 @@ Impact and likelihood are rated before controls: H high, M medium, L low.
 |---|---|---|
 | A design is plausible but wrong for the organisation | Tools check rules, not business context | The approving architect |
 | Prompt injection lowers the quality of advice without triggering a check | No complete technical defence exists | Reviewer; not measured, because no live model was used |
-| Container escape through a kernel flaw | Containers share the host kernel | gVisor or microVMs before shared use |
-| A database administrator rewrites history | Local lab has one administrator | Write-once external storage |
+| Container escape through a kernel flaw | On a developer machine, containers share the host kernel. The chart uses gVisor, which can have flaws too. | Platform operations: keep gVisor current, use separate nodes |
+| A database administrator rewrites history | Signed anchors reveal it, but only for records older than an hour and only if the anchors are out of reach of that person | Send the logs to write-once storage |
 | The LLM provider keeps submitted text | Provider retention terms | Organisation's privacy review |
 | Approval fatigue | Human behaviour | Process design, sampling by a second reviewer |
 

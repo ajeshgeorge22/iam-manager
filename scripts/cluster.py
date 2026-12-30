@@ -4,16 +4,20 @@ so stop the local platform first: python scripts/dev.py down
   python scripts/cluster.py up         create the cluster, build and load the images, install everything
   python scripts/cluster.py images     build and load the images again
   python scripts/cluster.py install    install or upgrade the chart
+  python scripts/cluster.py password   password of the sample people in this cluster
   python scripts/cluster.py kubectl ...
   python scripts/cluster.py down       delete the cluster and everything in it
 """
 
 import base64
+import bz2
+import hashlib
 import json
 import secrets
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -53,9 +57,12 @@ def nodes() -> None:
     docker("network", "create", NET, quiet=True, check=False)
     token = secrets.token_hex(16)
     common = ["run", "-d", "--privileged", "--network", NET, "--tmpfs", "/run", "--tmpfs", "/var/run", "-e", f"K3S_TOKEN={token}"]
-    docker(*common, "--name", SERVER, "--hostname", SERVER, "-p", "127.0.0.1:8443:443", K3S, "server", "--disable=metrics-server" if "--small" in sys.argv else "--write-kubeconfig-mode=600",
-           "--kube-apiserver-arg=audit-log-path=-", "--secrets-encryption")
+    docker(*common, "--name", SERVER, "--hostname", SERVER, "-p", "127.0.0.1:8443:443", K3S, "server", "--kube-apiserver-arg=audit-log-path=-", "--secrets-encryption")
     docker(*common, "--name", AGENT, "--hostname", AGENT, "-e", f"K3S_URL=https://{SERVER}:6443", K3S, "agent")
+    ready()
+
+
+def ready() -> None:
     for _ in range(90):
         if kubectl("get", "nodes", "--no-headers", check=False).count(" Ready") == 2:
             return
@@ -66,11 +73,15 @@ def nodes() -> None:
 def gvisor() -> None:
     """Generated code gets a kernel of its own instead of the node's."""
     template = '{{ template "base" . }}\n\n[plugins.\'io.containerd.cri.v1.runtime\'.containerd.runtimes.runsc]\n  runtime_type = "io.containerd.runsc.v1"\n'
+    archive = urllib.request.urlopen(f"{GVISOR}/gvisor.tar.bz2", timeout=120).read()
+    if hashlib.sha512(archive).hexdigest() != urllib.request.urlopen(f"{GVISOR}/gvisor.tar.bz2.sha512", timeout=30).read().decode().split()[0]:
+        raise SystemExit("gVisor does not match its checksum")
     for node in (SERVER, AGENT):
-        for name in ("runsc", "containerd-shim-runsc-v1"):
-            docker("exec", node, "sh", "-c", f"cd /bin && wget -q {GVISOR}/{name} {GVISOR}/{name}.sha512 && sha512sum -c {name}.sha512 && chmod 755 {name}")
+        subprocess.run(["docker", "cp", "-", f"{node}:/bin"], input=bz2.decompress(archive), check=True)
         docker("exec", "-i", node, "sh", "-c", "cat > /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.tmpl", text=template)
         docker("restart", node)
+    time.sleep(5)
+    ready()
     apply({"apiVersion": "node.k8s.io/v1", "kind": "RuntimeClass", "metadata": {"name": "gvisor"}, "handler": "runsc"})
 
 
@@ -82,6 +93,9 @@ def images() -> None:
 
 
 def load(names: list[str]) -> None:
+    for name in names:
+        if not name.startswith("iam-architect/"):
+            docker("pull", "-q", name)
     for node in (SERVER, AGENT):
         save = subprocess.Popen(["docker", "save", *names], stdout=subprocess.PIPE)
         subprocess.run(["docker", "exec", "-i", node, "ctr", "-n", "k8s.io", "images", "import", "-"], stdin=save.stdout, check=True, stdout=subprocess.DEVNULL)
@@ -93,6 +107,11 @@ def dependencies() -> None:
     apply(*({"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": n}} for n in ("iam", "iam-deps")))
     kubectl("label", "namespace", "iam", "pod-security.kubernetes.io/enforce=restricted", "--overwrite")
     kubectl("apply", "-f", CERT_MANAGER)
+    # The way in and the names need two copies on two machines like everything else. k3s starts one of each.
+    spread = {"maxSkew": 1, "topologyKey": "kubernetes.io/hostname", "whenUnsatisfiable": "DoNotSchedule", "matchLabelKeys": ["pod-template-hash"]}
+    for name, labels in (("traefik", {"app.kubernetes.io/name": "traefik"}), ("coredns", {"k8s-app": "kube-dns"})):
+        kubectl("-n", "kube-system", "patch", "deploy", name, "-p", json.dumps({"spec": {"replicas": 2, "template": {"spec": {"topologySpreadConstraints": [{**spread, "labelSelector": {"matchLabels": labels}}]}}}}))
+        kubectl("-n", "kube-system", "rollout", "status", f"deploy/{name}", "--timeout=120s")
     kubectl("-n", "cert-manager", "wait", "--for=condition=Available", "deploy", "--all", "--timeout=240s")
     key = {k: secrets.token_hex(24) for k in ("admin", "owner", "api", "worker", "promoter", "maintenance", "backup", "keycloak", "redis", "web", "directory", "session", "sandbox", "promoter_key")}
     password = f"Demo-{secrets.token_hex(5)}"
@@ -156,13 +175,17 @@ K3S_TOOLS = f"iam-architect/ops:{VERSION}"
 
 def install() -> None:
     data = json.loads(kubectl("-n", "iam-deps", "get", "configmap", "install", "-o", "json"))["data"]
+    api = json.loads(kubectl("get", "endpointslices", "kubernetes", "-o", "json"))["endpoints"][0]["addresses"] + [kubectl("get", "service", "kubernetes", "-o", "jsonpath={.spec.clusterIP}")]
     kubeconfig = docker("exec", SERVER, "cat", "/etc/rancher/k3s/k3s.yaml")
-    extra = json.dumps({"bundlePublicKey": data["public.pem"], "backup": {"recipient": data["recipient"]}})
+    extra = json.dumps({"bundlePublicKey": data["public.pem"], "backup": {"recipient": data["recipient"]}, "networkPolicy": {"apiServer": {"cidrs": [f"{a}/32" for a in api]}}})
     script = "umask 077; mkdir -p /tmp/h; echo \"$KUBE\" | base64 -d > /tmp/h/config; echo \"$EXTRA\" | base64 -d > /tmp/h/extra.json; " \
-             "KUBECONFIG=/tmp/h/config helm upgrade --install iam /chart -n iam -f /conf/values.yaml -f /tmp/h/extra.json --timeout 8m --wait"
+             "KUBECONFIG=/tmp/h/config helm upgrade --install iam /chart -n iam -f /conf/values.yaml -f /tmp/h/extra.json --timeout 8m"
     b64 = lambda s: base64.b64encode(s.encode()).decode()  # noqa: E731
     print(docker("run", "--rm", "--network", f"container:{SERVER}", "-e", f"KUBE={b64(kubeconfig)}", "-e", f"EXTRA={b64(extra)}", "-v", f"{ROOT / 'infra/helm/iam-architect'}:/chart:ro",
                  "-v", f"{CONF}:/conf:ro", "--entrypoint", "sh", "alpine/helm:3.19.0", "-c", script))
+    # Not "helm --wait": the volumes for backups and anchors appear only when their first job runs, and Helm would wait for them.
+    for name in ("promoter", "opa", "sandbox-runner", "api", "worker", "web"):
+        kubectl("-n", "iam", "rollout", "status", f"deploy/{name}", "--timeout=300s")
 
 
 def main() -> None:
@@ -179,6 +202,8 @@ def main() -> None:
         globals()[command]()
     elif command == "load":
         load(THIRD_PARTY)
+    elif command == "password":
+        print(base64.b64decode(kubectl("-n", "iam-deps", "get", "secret", "keycloak", "-o", "jsonpath={.data.DEMO_PASSWORD}")).decode())
     elif command == "kubectl":
         print(kubectl(*rest), end="")
     elif command == "down":

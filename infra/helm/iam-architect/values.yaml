@@ -90,6 +90,7 @@ networkPolicy:
   # Where PostgreSQL, Redis and the identity provider are, as NetworkPolicy egress rules. Without them nothing works.
   dependencies: []
   # Example: [{ to: [{ ipBlock: { cidr: 10.20.0.0/24 } }], ports: [{ port: 5432, protocol: TCP }] }]
-  apiServer: { cidrs: ["0.0.0.0/0"], ports: [443, 6443] }   # only the sandbox runner. Narrow it to your control plane.
+  # The control plane, for the sandbox runner only: kubectl get endpointslices kubernetes, and its service address.
+  apiServer: { cidrs: [], ports: [443, 6443] }
 
 monitoring: { enabled: false, namespace: monitoring }        # needs the Prometheus operator

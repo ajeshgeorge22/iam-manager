@@ -10,3 +10,5 @@ Decisions about this platform that are hard to reverse. Technology choices with 
 | [004](004-human-written-invariants.md) | Generated policies must pass tests that people wrote |
 | [005](005-attested-agent-identity.md) | Autonomous agents get attested identities, not secrets |
 | [006](006-scripted-model.md) | A scripted model is the default |
+| [007](007-sandbox-on-kubernetes.md) | On Kubernetes, generated code runs in pods on gVisor |
+| [008](008-signed-audit-anchors.md) | Signed anchors protect the audit trail from its own database |

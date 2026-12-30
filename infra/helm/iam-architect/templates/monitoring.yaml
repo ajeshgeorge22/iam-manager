@@ -17,20 +17,26 @@ apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata: { name: iam-architect }
 spec:
-{{ .Files.Get "alerts.yaml" | indent 2 }}
-    - name: iam-architect-jobs
+{{ .Files.Get "alerts.yaml" | replace "expr: up == 0" (printf "expr: up{namespace=%q} == 0" .Release.Namespace) | indent 2 }}
+    - name: iam-architect-cluster
       rules:
+        # ServiceDown sees a pod that does not answer. This one sees a service that has no pod at all.
+        - alert: ServiceUnavailable
+          expr: kube_deployment_status_replicas_available{namespace="{{ .Release.Namespace }}"} == 0
+          for: 2m
+          labels: { severity: critical }
+          annotations: { summary: "{{ `{{ $labels.deployment }}` }} has no working copy", runbook: docs/operations/runbooks.md }
         # A failed job also covers a broken audit chain, because the anchor job checks it.
         - alert: MaintenanceJobFailed
           expr: kube_job_failed{namespace="{{ .Release.Namespace }}", condition="true"} > 0
           labels: { severity: critical }
           annotations: { summary: "{{ `{{ $labels.job_name }}` }} failed", runbook: docs/operations/runbooks.md }
         - alert: BackupTooOld
-          expr: time() - kube_cronjob_status_last_successful_time{namespace="{{ .Release.Namespace }}", cronjob="backup"} > 129600
+          expr: time() - (kube_cronjob_status_last_successful_time{namespace="{{ .Release.Namespace }}", cronjob="backup"} or kube_cronjob_created{namespace="{{ .Release.Namespace }}", cronjob="backup"}) > 129600
           labels: { severity: critical }
           annotations: { summary: No successful backup for 36 hours, runbook: docs/operations/runbooks.md }
         - alert: AuditNotAnchored
-          expr: time() - kube_cronjob_status_last_successful_time{namespace="{{ .Release.Namespace }}", cronjob="anchor"} > 10800
+          expr: time() - (kube_cronjob_status_last_successful_time{namespace="{{ .Release.Namespace }}", cronjob="anchor"} or kube_cronjob_created{namespace="{{ .Release.Namespace }}", cronjob="anchor"}) > 10800
           labels: { severity: warning }
           annotations: { summary: The audit trail was not anchored for three hours, runbook: docs/operations/runbooks.md }
 {{- end }}

@@ -3,7 +3,7 @@
  "info": {
   "title": "IAM Architect AI",
   "description": "Agents propose, deterministic tools verify, people approve, identity platforms enforce. Synthetic data only.",
-  "version": "0.1.0"
+  "version": "0.2.0"
  },
  "paths": {
   "/api/v1/architecture/requests": {
@@ -1256,6 +1256,64 @@
     }
    }
   },
+  "/api/v1/agents/registry/{agent_id}/owner": {
+   "post": {
+    "tags": [
+     "Agent registry"
+    ],
+    "summary": "New Owner",
+    "description": "A suspended agent gets a new owner. A security reviewer must then approve it again.",
+    "operationId": "new_owner_api_v1_agents_registry__agent_id__owner_post",
+    "parameters": [
+     {
+      "name": "agent_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "Agent Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NewOwner"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": {
+          "type": "string"
+         },
+         "title": "Response New Owner Api V1 Agents Registry  Agent Id  Owner Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/v1/agents/registry/{agent_id}/{decision}": {
    "post": {
     "tags": [
@@ -1725,6 +1783,11 @@
       "minLength": 3,
       "title": "Owner"
      },
+     "owner_account": {
+      "type": "string",
+      "pattern": "^[\\w.@+-]{2,120}$",
+      "title": "Owner Account"
+     },
      "purpose": {
       "type": "string",
       "maxLength": 500,
@@ -1751,11 +1814,33 @@
     "required": [
      "name",
      "owner",
+     "owner_account",
      "purpose",
      "scopes",
      "days_valid"
     ],
     "title": "NewAgent"
+   },
+   "NewOwner": {
+    "properties": {
+     "owner": {
+      "type": "string",
+      "maxLength": 120,
+      "minLength": 3,
+      "title": "Owner"
+     },
+     "owner_account": {
+      "type": "string",
+      "pattern": "^[\\w.@+-]{2,120}$",
+      "title": "Owner Account"
+     }
+    },
+    "type": "object",
+    "required": [
+     "owner",
+     "owner_account"
+    ],
+    "title": "NewOwner"
    },
    "NewRequest": {
     "properties": {

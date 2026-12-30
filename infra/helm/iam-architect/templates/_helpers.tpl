@@ -30,6 +30,8 @@ topologySpreadConstraints:
     topologyKey: kubernetes.io/hostname
     whenUnsatisfiable: ScheduleAnyway
     labelSelector: { matchLabels: { app.kubernetes.io/name: {{ .name }}, app.kubernetes.io/instance: {{ .root.Release.Name }} } }
+    # Count only the new pods of an update. Otherwise both new copies can end up on the same machine.
+    matchLabelKeys: [pod-template-hash]
 {{- end }}
 
 {{- /* Settings that every Python service checks at start. In production they refuse to run with an unsafe value. */ -}}

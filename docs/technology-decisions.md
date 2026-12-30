@@ -71,7 +71,7 @@ The worker never touches the container API, because that access equals root on t
 |---|---|
 | Run generated code in the worker | Unacceptable: exposes the LLM key and database |
 | Provider-hosted code execution | No OPA or Terraform templates under our control; sends artifacts out |
-| gVisor or microVMs | Stronger, and recommended for shared use, but not practical on Windows with Docker Desktop |
+| gVisor or microVMs | Stronger, but not practical on Windows with Docker Desktop. The Kubernetes chart uses gVisor. |
 
 ### TD-07 Langfuse is optional
 

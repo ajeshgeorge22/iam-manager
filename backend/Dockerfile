@@ -31,5 +31,5 @@ USER app
 FROM base AS runtime
 # A running service never installs packages.
 RUN pip uninstall -y pip
-USER app
+USER 10001
 CMD ["python", "-m", "iam_architect.serve", "iam_architect.api.main:app"]

@@ -67,4 +67,35 @@ Profiles exist because the whole stack does not fit comfortably on a 16 GB lapto
 
 Agent runs, tokens, cost and traces are stored in PostgreSQL and exported through OpenTelemetry.
 
-Kubernetes and Terraform are described in the [deployment guide](../operations/deployment.md).
+## On Kubernetes
+
+```mermaid
+flowchart LR
+  user(["Browser"]) -->|TLS| ing["Ingress"]
+  subgraph ns["namespace: iam, only restricted pods"]
+    web["web x2"] --> api["api x2 to 6"]
+    api --> opa["opa x2"]
+    api --> promo["promoter x1"] --> opa
+    worker["worker x2"] --> opa
+    worker & api --> runner["sandbox-runner x2"]
+    opa -->|signed policy| promo
+    jobs["Jobs: migrate, directory,<br/>retention, anchor, backup"]
+  end
+  subgraph box["namespace: iam-sandbox, no network"]
+    pod["Job pods on gVisor"]
+  end
+  subgraph deps["Provided by you"]
+    pg[("PostgreSQL")]
+    redis[("Redis")]
+    idp["Identity provider"]
+  end
+  llm["LLM provider API"]
+  ing --> web
+  runner -->|Kubernetes API| pod
+  web & api & worker --> redis
+  api & worker & promo & jobs --> pg
+  web & api & jobs --> idp
+  worker -->|only this service may leave| llm
+```
+
+Each arrow is a network rule. Everything else is closed. Details and installation: [deployment guide](../operations/deployment.md).

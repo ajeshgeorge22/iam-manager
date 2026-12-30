@@ -2,7 +2,7 @@
 
 ## Watch
 
-Grafana opens on the dashboard "IAM Architect AI". The alert rules are in [alerts.yaml](../../infra/observability/alerts.yaml). They are evaluated by Prometheus, but no one is notified: connect an Alertmanager for that.
+Grafana opens on the dashboard "IAM Architect AI". The alert rules are in [alerts.yaml](../../infra/helm/iam-architect/alerts.yaml). They are evaluated by Prometheus, but no one is notified: connect an Alertmanager for that.
 
 | Alert | First steps |
 |---|---|
