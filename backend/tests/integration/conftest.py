@@ -37,7 +37,7 @@ def waiting(maya):
 
 @pytest.fixture(scope="session")
 async def databases():
-    engines = {name: create_async_engine(os.environ[f"{name}DATABASE_URL"]) for name in ("", "API_", "WORKER_")}
+    engines = {name: create_async_engine(os.environ[f"{name}DATABASE_URL"]) for name in ("", "API_", "WORKER_", "MAINTENANCE_")}
     yield engines
     for engine in engines.values():
         await engine.dispose()

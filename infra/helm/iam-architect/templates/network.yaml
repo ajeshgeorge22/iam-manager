@@ -19,9 +19,13 @@ spec:
   egress:
     - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } } }]
       ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
-    - to: [{{- range $i, $c := .Values.networkPolicy.egressCidrs }}{{ if $i }}, {{ end }}{ ipBlock: { cidr: {{ $c | quote }} } }{{- end }}]
+    # Each service decides itself whom it lets in; see the rules below.
+    - to: [{ podSelector: { matchLabels: { app.kubernetes.io/part-of: iam-architect, app.kubernetes.io/instance: {{ .Release.Name }} } } }]
+    {{- with .Values.networkPolicy.dependencies }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
 ---
-{{- $allowed := dict "api" (list "web") "promoter" (list "api" "opa") "opa" (list "api" "worker" "promoter") }}
+{{- $allowed := dict "api" (list "web") "promoter" (list "api" "opa") "opa" (list "api" "worker" "promoter") "sandbox-runner" (list "api" "worker") }}
 {{- range $target, $callers := $allowed }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -43,4 +47,38 @@ spec:
   podSelector: { matchLabels: { app.kubernetes.io/name: web, app.kubernetes.io/instance: {{ .Release.Name }} } }
   policyTypes: [Ingress]
   ingress: [{ from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .Values.networkPolicy.ingressNamespace }} } } }] }]
+---
+# Only the sandbox runner may reach the cluster's API.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: sandbox-runner-to-cluster }
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: sandbox-runner, app.kubernetes.io/instance: {{ .Release.Name }} } }
+  policyTypes: [Egress]
+  egress:
+    - to: [{{- range $i, $c := .Values.networkPolicy.apiServer.cidrs }}{{ if $i }}, {{ end }}{ ipBlock: { cidr: {{ $c | quote }} } }{{- end }}]
+      ports: [{{- range $i, $p := .Values.networkPolicy.apiServer.ports }}{{ if $i }}, {{ end }}{ port: {{ $p }}, protocol: TCP }{{- end }}]
+{{- if ne .Values.llm.provider "scripted" }}
+---
+# Only the worker calls the language model. Private addresses stay out of reach.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: worker-to-model }
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: worker, app.kubernetes.io/instance: {{ .Release.Name }} } }
+  policyTypes: [Egress]
+  egress:
+    - to: [{ ipBlock: { cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10] } }]
+      ports: [{ port: 443, protocol: TCP }]
+{{- end }}
+{{- if .Values.monitoring.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: metrics }
+spec:
+  podSelector: { matchExpressions: [{ key: app.kubernetes.io/name, operator: In, values: [api, worker, opa] }] }
+  policyTypes: [Ingress]
+  ingress: [{ from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .Values.monitoring.namespace }} } } }] }]
+{{- end }}
 {{- end }}

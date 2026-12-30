@@ -17,7 +17,7 @@ from iam_architect.agents.registry import SPECIALISTS
 from iam_architect.api.auth import CurrentUser, authorize
 from iam_architect.api.common import version_info
 from iam_architect.api.problems import Problem
-from iam_architect.core import events, opa
+from iam_architect.core import events, opa, tls
 from iam_architect.core.config import settings
 from iam_architect.core.hashing import sign
 from iam_architect.db import models as m
@@ -37,7 +37,8 @@ TOOL_TARGET = {"knowledge.search": "knowledge", "request.read": "database", "des
 async def me(user: CurrentUser) -> dict[str, Any]:
     async with tenant_session(user.organization_id) as session:
         org = await session.get_one(m.Organization, user.organization_id)
-    return {"id": user.id, "username": user.username, "name": user.name, "roles": user.roles, "organization": org.name, "llm_mode": "scripted" if settings().llm_provider == "scripted" else "live"}
+    return {"id": user.id, "username": user.username, "name": user.name, "roles": user.roles, "organization": org.name, "llm_mode": "scripted" if settings().llm_provider == "scripted" else "live",
+            "lab": settings().lab_key is not None}
 
 
 # --- Dashboard --------------------------------------------------------------------
@@ -107,7 +108,7 @@ async def integrations(user: CurrentUser) -> list[dict[str, Any]]:
 
     async def reach(url: str) -> bool:
         try:
-            async with httpx.AsyncClient(timeout=2) as client:
+            async with httpx.AsyncClient(timeout=2, verify=tls.context()) as client:
                 return (await client.get(url)).status_code == 200
         except httpx.HTTPError:
             return False
@@ -123,14 +124,14 @@ async def integrations(user: CurrentUser) -> list[dict[str, Any]]:
         async with system_session() as session:
             return bool(await session.scalar(text("SELECT 1")))
 
-    inside = await lab()
+    inside = await lab() if cfg.lab_key else {}
     kc, pg, rd, policy, box, promoter = await asyncio.gather(
         reach(cfg.oidc_jwks_url), database(), events.healthy(), opa.healthy(), reach(f"{cfg.sandbox_url}/health"), reach(f"{cfg.promoter_url}/health"))
 
     def live(ok: bool | None) -> str:
         return "Live" if ok else "Offline"
 
-    return [
+    platform = [
         {"name": "Keycloak", "key": "keycloak", "use": "Sign-in and tokens", "status": live(kc)},
         {"name": "Open Policy Agent", "key": "opa", "use": "Every authorization decision", "status": live(policy)},
         {"name": "PostgreSQL", "key": "database", "use": "Records, checkpoints, audit", "status": live(pg)},
@@ -139,11 +140,14 @@ async def integrations(user: CurrentUser) -> list[dict[str, Any]]:
         {"name": "Promotion service", "key": "promoter", "use": "Signs approved policy bundles", "status": live(promoter)},
         {"name": "Knowledge base", "key": "knowledge", "use": "Sources with citations", "status": live(pg)},
         {"name": "Language model", "key": "llm", "use": "Prepared answers, no provider called" if cfg.llm_provider == "scripted" else cfg.llm_model, "status": "Simulated" if cfg.llm_provider == "scripted" else "Live"},
+    ]
+    lab_parts = [
         {"name": "SPIRE", "key": "spire", "use": "Attested workload identity", "status": live(inside.get("spire"))},
         {"name": "Vault", "key": "vault", "use": "Short-lived database credentials and certificates", "status": live(inside.get("vault"))},
         {"name": "Inventory API", "key": "inventory", "use": "Sample protected service", "status": live(inside.get("inventory"))},
         {"name": "HR system", "key": "hr", "use": "Invented joiner, mover and leaver events", "status": "Simulated" if inside.get("lifecycle") else "Offline"},
     ]
+    return [*platform, *lab_parts] if cfg.lab_key else platform
 
 
 # --- Policies ---------------------------------------------------------------------
@@ -216,6 +220,7 @@ class AgentScope(BaseModel):
 class NewAgent(BaseModel):
     name: str = Field(pattern=r"^[a-z][a-z0-9-]{2,40}$")
     owner: str = Field(min_length=3, max_length=120)
+    owner_account: str = Field(pattern=r"^[\w.@+-]{2,120}$")
     purpose: str = Field(min_length=10, max_length=500)
     scopes: list[AgentScope] = Field(min_length=1, max_length=5)
     days_valid: int = Field(ge=1, le=365)
@@ -227,7 +232,7 @@ async def registry(user: CurrentUser) -> list[dict[str, Any]]:
     async with tenant_session(user.organization_id) as session:
         names = {i: n for i, n in await session.execute(select(m.User.id, m.User.display_name))}
         rows = await session.scalars(select(m.RegisteredAgent).order_by(m.RegisteredAgent.name))
-        return [{"id": a.id, "name": a.name, "spiffe_id": a.spiffe_id, "owner": a.owner, "purpose": a.purpose, "scopes": a.scopes, "delegation": a.delegation, "credential_reference": a.credential_reference,
+        return [{"id": a.id, "name": a.name, "spiffe_id": a.spiffe_id, "owner": a.owner, "owner_account": a.owner_account, "purpose": a.purpose, "scopes": a.scopes, "delegation": a.delegation, "credential_reference": a.credential_reference,
                  "status": "expired" if a.status == "active" and a.expires_at < now() else a.status, "expires_at": a.expires_at, "proposer": names.get(a.proposer_id), "proposer_id": a.proposer_id,
                  "decided_by": names.get(a.decided_by) if a.decided_by else None, "updated_at": a.updated_at} for a in rows]
 
@@ -235,16 +240,37 @@ async def registry(user: CurrentUser) -> list[dict[str, Any]]:
 @router.post("/agents/registry", status_code=201, tags=["Agent registry"])
 async def propose_agent(body: NewAgent, user: CurrentUser) -> dict[str, Any]:
     await authorize(user, "registry.propose")
-    spiffe_id = f"spiffe://northstar.example/agent/{body.name}"
+    spiffe_id = f"spiffe://{settings().spiffe_trust_domain}/agent/{body.name}"
     async with tenant_session(user.organization_id) as session:
         if await session.scalar(select(m.RegisteredAgent.id).where(m.RegisteredAgent.name == body.name)):
             raise Problem(409, "An agent with this name exists", "Every agent needs its own identity.")
-        row = m.RegisteredAgent(organization_id=user.organization_id, name=body.name, spiffe_id=spiffe_id, owner=body.owner, purpose=body.purpose, scopes=[s.model_dump() for s in body.scopes],
+        row = m.RegisteredAgent(organization_id=user.organization_id, name=body.name, spiffe_id=spiffe_id, owner=body.owner, owner_account=body.owner_account, purpose=body.purpose, scopes=[s.model_dump() for s in body.scopes],
                                 credential_reference="SPIRE workload entry, 5 minute JWT-SVID", expires_at=now() + timedelta(days=body.days_valid), proposer_id=user.id)
         session.add(row)
         await session.flush()
         _audit(session, user, "registry.propose", row, scopes=row.scopes)
         return {"id": row.id, "status": row.status, "spiffe_id": spiffe_id}
+
+
+class NewOwner(BaseModel):
+    owner: str = Field(min_length=3, max_length=120)
+    owner_account: str = Field(pattern=r"^[\w.@+-]{2,120}$")
+
+
+@router.post("/agents/registry/{agent_id}/owner", tags=["Agent registry"])
+async def new_owner(agent_id: uuid.UUID, body: NewOwner, user: CurrentUser) -> dict[str, str]:
+    """A suspended agent gets a new owner. A security reviewer must then approve it again."""
+    await authorize(user, "registry.propose")
+    async with tenant_session(user.organization_id) as session:
+        row = await session.get(m.RegisteredAgent, agent_id, with_for_update=True)
+        if row is None:
+            raise Problem(404, "Agent not found")
+        if row.status != "suspended":
+            raise Problem(409, f"This agent is {row.status}", "Only a suspended agent can get a new owner here.")
+        old = row.owner_account
+        row.owner, row.owner_account, row.status, row.proposer_id, row.decided_by = body.owner, body.owner_account, "requested", user.id, None
+        _audit(session, user, "registry.new_owner", row, owner_account=body.owner_account, previous_owner_account=old)
+    return {"status": "requested"}
 
 
 @router.post("/agents/registry/{agent_id}/{decision}", tags=["Agent registry"])

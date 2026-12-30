@@ -6,7 +6,7 @@ from pathlib import Path
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 from cryptography.x509.oid import NameOID
 
 NOW = dt.datetime.now(dt.UTC)
@@ -83,9 +83,16 @@ def spire_keys() -> None:
     write(root / "node.key", pem(node_key), secret=True)
 
 
+def anchor_key() -> None:
+    private = Path("/keys/anchor/private.pem")
+    if not private.exists():
+        write(private, pem(ed25519.Ed25519PrivateKey.generate()), secret=True, owner=APP)
+
+
 bundle_key()
 spire_keys()
-for folder in ("/state", "/bundles"):
+anchor_key()
+for folder in ("/state", "/bundles", "/anchors"):
     if Path(folder).is_dir():
         os.chown(folder, APP, APP)
 print("keys ready")

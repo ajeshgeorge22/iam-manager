@@ -8,6 +8,7 @@
   python scripts/dev.py test            tests inside a container on the platform's network
   python scripts/dev.py evals           score the workflow on evals/cases.json
   python scripts/dev.py load            measure response times under load
+  python scripts/dev.py maintenance JOB   directory, retention, anchor or verify-anchors
   python scripts/dev.py status | logs SERVICE | down | reset
 """
 
@@ -23,8 +24,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 ENV = ROOT / ".env"
 SECRETS = [
-    "DB_ADMIN_PASSWORD", "DB_OWNER_PASSWORD", "DB_API_PASSWORD", "DB_WORKER_PASSWORD", "DB_PROMOTER_PASSWORD", "DB_LAB_PASSWORD", "DB_KEYCLOAK_PASSWORD", "DB_VAULT_PASSWORD",
-    "REDIS_PASSWORD", "KEYCLOAK_ADMIN_PASSWORD", "WEB_CLIENT_SECRET", "STORE_CLIENT_SECRET", "LIFECYCLE_CLIENT_SECRET", "SANDBOX_KEY", "PROMOTER_KEY", "LAB_KEY", "VAULT_DEV_TOKEN", "GRAFANA_PASSWORD",
+    "DB_ADMIN_PASSWORD", "DB_OWNER_PASSWORD", "DB_API_PASSWORD", "DB_WORKER_PASSWORD", "DB_PROMOTER_PASSWORD", "DB_LAB_PASSWORD", "DB_KEYCLOAK_PASSWORD", "DB_VAULT_PASSWORD", "DB_MAINTENANCE_PASSWORD",
+    "REDIS_PASSWORD", "KEYCLOAK_ADMIN_PASSWORD", "WEB_CLIENT_SECRET", "STORE_CLIENT_SECRET", "LIFECYCLE_CLIENT_SECRET", "DIRECTORY_CLIENT_SECRET", "SESSION_KEY", "SANDBOX_KEY", "PROMOTER_KEY", "LAB_KEY", "VAULT_DEV_TOKEN", "GRAFANA_PASSWORD",
 ]
 PEOPLE = [
     ("maya", "architect", "submits requirements"), ("daniel", "security reviewer", "approves designs"), ("rosa", "release manager", "promotes approved policies"),
@@ -61,6 +62,9 @@ def up(options: list[str]) -> None:
     env = os.environ | ({"OTLP_ENDPOINT": "http://otel-collector:4318"} if "--observe" in options else {})
     if "--no-build" not in options:
         subprocess.run([*base, "build"], cwd=ROOT, check=True, env=env)
+    # An existing database gets logins that a newer version needs.
+    subprocess.run([*base, "up", "--detach", "--wait", "postgres"], cwd=ROOT, check=True, env=env)
+    subprocess.run([*base, "exec", "-T", "postgres", "bash", "/docker-entrypoint-initdb.d/init.sh"], cwd=ROOT, check=True, env=env)
     subprocess.run([*base, "up", "--detach"], cwd=ROOT, check=True, env=env)
     for _ in range(60):
         try:
@@ -102,6 +106,8 @@ def main() -> None:
             compose("down", "--volumes")
     elif command == "test":
         sys.exit(compose("run", "--rm", "--build", "--no-deps", "tests", *rest, check=False))
+    elif command == "maintenance":
+        sys.exit(subprocess.run(["docker", "compose", "--profile", "maintenance", "run", "--rm", "--no-deps", "maintenance", *rest], cwd=ROOT).returncode)
     elif command in ("demo", "evals", "load"):
         module = {"demo": "tests.fill_demo", "evals": "tests.run_evals", "load": "tests.load"}[command]
         sys.exit(compose("run", "--rm", "--no-deps", "tests", "python", "-m", module, *rest, check=False))

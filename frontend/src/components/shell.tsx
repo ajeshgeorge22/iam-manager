@@ -32,7 +32,7 @@ function Frame({ me, children }: { me: Me; children: ReactNode }) {
   const reads = me.roles.some((r) => r !== "platform_admin");
   const audits = me.roles.some((r) => r !== "architect");
   const pending = useApi<Approval[]>(reads ? "/approvals?status=pending" : null, 15_000).data?.filter((a) => a.status === "pending").length;
-  const visible = NAV.filter(([, , , need]) => need === "*" || (need === "audit" ? audits : reads));
+  const visible = NAV.filter(([href]) => href !== "/lab" || me.lab).filter(([, , , need]) => need === "*" || (need === "audit" ? audits : reads));
   return (
     <MeContext.Provider value={me}>
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-10 focus:bg-accent-fill focus:p-2 focus:text-white">Skip to content</a>

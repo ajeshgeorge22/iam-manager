@@ -363,6 +363,8 @@ class RegisteredAgent(Tenant, Updated, Base):
     name: Mapped[str]
     spiffe_id: Mapped[str] = mapped_column(unique=True)
     owner: Mapped[str]
+    # The owner's user name in the directory. When that account ends, the agent is suspended.
+    owner_account: Mapped[str | None]
     purpose: Mapped[str]
     tools: Mapped[list[Any]] = mapped_column(default=list)
     scopes: Mapped[list[Any]] = mapped_column(default=list)

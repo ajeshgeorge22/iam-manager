@@ -1,0 +1,104 @@
+{{- if .Values.sandbox.enabled }}
+{{- $tls := .Values.internalTls.enabled }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Values.sandbox.namespace }}
+  labels: { pod-security.kubernetes.io/enforce: restricted, pod-security.kubernetes.io/enforce-version: latest }
+---
+# Generated code gets no network at all, in either direction.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: no-network, namespace: {{ .Values.sandbox.namespace }} }
+spec: { podSelector: {}, policyTypes: [Ingress, Egress] }
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata: { name: jobs, namespace: {{ .Values.sandbox.namespace }} }
+spec: { hard: { pods: "6", limits.cpu: "10", limits.memory: 6Gi, services: "0", persistentvolumeclaims: "0", secrets: "0" } }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: sandbox-runner }
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: sandbox-runner, namespace: {{ .Values.sandbox.namespace }} }
+rules:
+  - { apiGroups: [""], resources: [pods, configmaps], verbs: [create, get, list, delete] }
+  - { apiGroups: [""], resources: [pods/log], verbs: [get] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: sandbox-runner, namespace: {{ .Values.sandbox.namespace }} }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: sandbox-runner }
+subjects: [{ kind: ServiceAccount, name: sandbox-runner, namespace: {{ .Release.Namespace }} }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sandbox-runner
+  labels: {{- include "labels" (dict "name" "sandbox-runner" "root" $) | nindent 4 }}
+spec:
+  replicas: 2
+  selector: { matchLabels: { app.kubernetes.io/name: sandbox-runner, app.kubernetes.io/instance: {{ .Release.Name }} } }
+  template:
+    metadata:
+      labels: {{- include "labels" (dict "name" "sandbox-runner" "root" $) | nindent 8 }}
+    spec:
+      serviceAccountName: sandbox-runner
+      automountServiceAccountToken: true
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{- include "podSecurity" 10001 | nindent 8 }}
+      # Longer than one job, so that a running job can finish.
+      terminationGracePeriodSeconds: 130
+      {{- include "spread" (dict "name" "sandbox-runner" "root" $) | nindent 6 }}
+      containers:
+        - name: sandbox-runner
+          image: {{ include "image" .Values.images.sandboxRunner }}
+          securityContext: {{- include "containerSecurity" $ | nindent 12 }}
+          envFrom: [{ secretRef: { name: {{ .Values.secrets.sandboxRunner }} } }]
+          env:
+            - { name: SANDBOX_NAMESPACE, value: {{ .Values.sandbox.namespace }} }
+            - { name: SANDBOX_IMAGE, value: {{ include "image" .Values.images.sandboxJob | quote }} }
+            - { name: SANDBOX_RUNTIME_CLASS, value: {{ .Values.sandbox.runtimeClass | quote }} }
+            - { name: SANDBOX_NODE_SELECTOR, value: {{ .Values.sandbox.nodeSelector | toJson | quote }} }
+            {{- if $tls }}
+            - { name: TLS_CERT_FILE, value: /etc/iam/tls/tls.crt }
+            - { name: TLS_KEY_FILE, value: /etc/iam/tls/tls.key }
+            {{- end }}
+          ports: [{ name: http, containerPort: 8000 }]
+          readinessProbe: { httpGet: { path: /health, port: http, scheme: {{ ternary "HTTPS" "HTTP" $tls }} }, periodSeconds: 10, timeoutSeconds: 5 }
+          livenessProbe: { tcpSocket: { port: http }, periodSeconds: 20 }
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
+          resources: { requests: { cpu: 50m, memory: 96Mi }, limits: { memory: 256Mi } }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            {{- if $tls }}
+            - { name: tls, mountPath: /etc/iam/tls, readOnly: true }
+            {{- end }}
+      volumes:
+        - { name: tmp, emptyDir: { sizeLimit: 32Mi } }
+        {{- if $tls }}
+        {{- include "tlsVolume" "sandbox-runner" | nindent 8 }}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sandbox-runner
+  labels: {{- include "labels" (dict "name" "sandbox-runner" "root" $) | nindent 4 }}
+spec:
+  selector: { app.kubernetes.io/name: sandbox-runner, app.kubernetes.io/instance: {{ .Release.Name }} }
+  ports: [{ name: http, port: 8000, targetPort: http }]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: sandbox-runner }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app.kubernetes.io/name: sandbox-runner, app.kubernetes.io/instance: {{ .Release.Name }} } }
+{{- end }}

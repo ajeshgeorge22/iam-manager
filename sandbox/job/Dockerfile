@@ -1,11 +1,13 @@
 # Image for one throwaway job. It contains tools only: no credentials and no network at run time.
-FROM openpolicyagent/opa:1.23.2-static AS opa
-FROM hashicorp/terraform:1.15 AS terraform
+FROM openpolicyagent/opa:1.23.3-static@sha256:897ef5d4b6620fdefbf24cc2bcb82d1fddc66d0f89235f4ca723710b722323a2 AS opa
+FROM hashicorp/terraform:1.17.3@sha256:6d6999dfef9c3b8c2e2b34bd13cd8c5f856b17565933d505c62add4893891a0f AS terraform
 COPY sandbox/job/providers.tf /src/providers.tf
 RUN cd /src && terraform providers mirror -platform=linux_amd64 /mirror
 
-FROM python:3.12-slim
-RUN pip install --no-cache-dir pytest==9.2.0 fastapi==0.170.5 httpx==0.29.0 "pyjwt[crypto]==2.15.1"
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
+COPY sandbox/job/requirements.lock /tmp/requirements.lock
+RUN pip install --no-cache-dir --require-hashes -r /tmp/requirements.lock && pip uninstall -y pip
 COPY --from=opa /opa /usr/local/bin/opa
 COPY --from=terraform /bin/terraform /usr/local/bin/terraform
 COPY --from=terraform /mirror /opt/mirror

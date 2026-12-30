@@ -15,9 +15,10 @@ PORTAL, KEYCLOAK = "http://supplier-portal:8000", "http://keycloak:8080"
 @pytest.fixture(scope="module", autouse=True)
 def lab_running():
     try:
-        assert all(httpx.get("http://lab-runner:8000/status", timeout=10).json().values())
-    except (httpx.HTTPError, AssertionError):
+        state = httpx.get("http://lab-runner:8000/status", timeout=10).json()
+    except httpx.ConnectError:
         pytest.skip("the identity lab is not running")
+    assert all(state.values()), f"part of the lab does not work: {state}"
 
 
 @pytest.mark.parametrize(("demo", "least"), [("authorization", 13), ("agent", 13), ("lifecycle", 8)])

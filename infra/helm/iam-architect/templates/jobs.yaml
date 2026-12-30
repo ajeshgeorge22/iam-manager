@@ -1,0 +1,137 @@
+{{- $m := .Values.maintenance }}
+{{- range $name := list "directory" "retention" "anchor" }}
+{{- $job := index $m $name }}
+{{- if $job.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $name }}
+  labels: {{- include "labels" (dict "name" "maintenance" "root" $) | nindent 4 }}
+spec:
+  schedule: {{ $job.schedule | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          labels: {{- include "labels" (dict "name" "maintenance" "root" $) | nindent 12 }}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          {{- with $.Values.imagePullSecrets }}
+          imagePullSecrets: {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext: {{- include "podSecurity" 10001 | nindent 12 }}
+          containers:
+            - name: {{ $name }}
+              image: {{ include "image" $.Values.images.backend }}
+              command: ["python", "-m", "iam_architect.maintenance", {{ $name }}]
+              securityContext: {{- include "containerSecurity" $ | nindent 16 }}
+              envFrom: [{ secretRef: { name: {{ $.Values.secrets.maintenance }} } }]
+              env:
+                {{- include "pythonEnv" (dict "name" "maintenance" "root" $) | nindent 16 }}
+                - { name: REDIS_URL, value: "rediss://not-used" }
+                {{- if eq $name "directory" }}
+                - { name: DIRECTORY_URL, value: {{ $job.url | default $.Values.oidc.issuer | quote }} }
+                - { name: DIRECTORY_CLIENT_ID, value: {{ $job.clientId }} }
+                {{- else if eq $name "retention" }}
+                - { name: RETENTION_DAYS, value: {{ $job.days | quote }} }
+                {{- else }}
+                - { name: ANCHOR_KEY_FILE, value: /keys/anchor/private.pem }
+                - { name: ANCHOR_DIR, value: /anchors }
+                {{- end }}
+              resources: { requests: { cpu: 100m, memory: 192Mi }, limits: { memory: 512Mi } }
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+                - { name: ca, mountPath: /etc/iam/ca, readOnly: true }
+                {{- if eq $name "anchor" }}
+                - { name: key, mountPath: /keys/anchor, readOnly: true }
+                - { name: anchors, mountPath: /anchors }
+                {{- end }}
+          volumes:
+            - { name: tmp, emptyDir: { sizeLimit: 64Mi } }
+            {{- include "caVolume" (dict "root" $) | nindent 12 }}
+            {{- if eq $name "anchor" }}
+            - { name: key, secret: { secretName: {{ $.Values.secrets.anchor }}, defaultMode: 0440 } }
+            - { name: anchors, persistentVolumeClaim: { claimName: anchors } }
+            {{- end }}
+---
+{{- end }}
+{{- end }}
+{{- if $m.anchor.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: anchors, annotations: { helm.sh/resource-policy: keep } }
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with $m.anchor.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources: { requests: { storage: {{ $m.anchor.storage }} } }
+---
+{{- end }}
+{{- if .Values.backup.enabled }}
+{{- $b := .Values.backup }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: backups, annotations: { helm.sh/resource-policy: keep } }
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with $b.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources: { requests: { storage: {{ $b.storage }} } }
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup
+  labels: {{- include "labels" (dict "name" "backup" "root" $) | nindent 4 }}
+spec:
+  schedule: {{ $b.schedule | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 7200
+      template:
+        metadata:
+          labels: {{- include "labels" (dict "name" "backup" "root" $) | nindent 12 }}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          {{- with .Values.imagePullSecrets }}
+          imagePullSecrets: {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext: {{- include "podSecurity" 10001 | nindent 12 }}
+          containers:
+            - name: backup
+              image: {{ include "image" .Values.images.ops }}
+              command: [backup]
+              securityContext: {{- include "containerSecurity" $ | nindent 16 }}
+              envFrom: [{ secretRef: { name: {{ .Values.secrets.backup }} } }]
+              env:
+                - { name: PGHOST, value: {{ required "backup.host is required" $b.host | quote }} }
+                - { name: PGUSER, value: {{ $b.user }} }
+                - { name: PGSSLMODE, value: verify-full }
+                - { name: PGSSLROOTCERT, value: {{ ternary "/etc/iam/ca/extra.crt" "system" (ne .Values.trustedCa.secret "") }} }
+                - { name: BACKUP_DATABASES, value: {{ $b.databases | quote }} }
+                - { name: BACKUP_RECIPIENT, value: {{ required "backup.recipient is required, because unencrypted backups are not written" $b.recipient | quote }} }
+                - { name: BACKUP_KEEP_DAYS, value: {{ $b.keepDays | quote }} }
+              resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { memory: 512Mi } }
+              volumeMounts: [{ name: backups, mountPath: /backups }, { name: tmp, mountPath: /tmp }, { name: ca, mountPath: /etc/iam/ca, readOnly: true }]
+          volumes:
+            - { name: tmp, emptyDir: { sizeLimit: 64Mi } }
+            - { name: backups, persistentVolumeClaim: { claimName: backups } }
+            {{- include "caVolume" (dict "root" $) | nindent 12 }}
+{{- end }}

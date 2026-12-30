@@ -134,7 +134,7 @@ def test_agent_registry_needs_two_people(maya, daniel, omar):
     import uuid
 
     name = f"test-agent-{uuid.uuid4().hex[:6]}"
-    body = {"name": name, "owner": "Test owner", "purpose": "Exists only for this test run.", "scopes": [{"resource": "inventory", "actions": ["inventory.read"], "stores": ["0412"]}], "days_valid": 1}
+    body = {"name": name, "owner": "Test owner", "owner_account": "omar", "purpose": "Exists only for this test run.", "scopes": [{"resource": "inventory", "actions": ["inventory.read"], "stores": ["0412"]}], "days_valid": 1}
     agent = maya.post("/agents/registry", body)
     assert agent.status_code == 201
     path = f"/agents/registry/{agent.json()['id']}"

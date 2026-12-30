@@ -39,7 +39,7 @@ def register() -> None:
     for service, identity in WORKLOADS.items():
         if identity.removeprefix(DOMAIN) not in known:
             spire("entry", "create", "-parentID", NODE, "-spiffeID", identity, "-jwtSVIDTTL", "300", "-x509SVIDTTL", "600",
-                  "-selector", f"docker:label:com.docker.compose.service:{service}", "-selector", "docker:label:com.docker.compose.project:iam-architect")
+                  "-selector", f"docker:label:com.docker.compose.service:{service}", "-selector", f"docker:label:com.docker.compose.project:{os.environ['PROJECT']}")
             print("registered", identity, flush=True)
 
 

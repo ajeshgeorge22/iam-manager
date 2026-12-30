@@ -1,0 +1,36 @@
+{{- if .Values.monitoring.enabled }}
+{{- range $name := list "api" "worker" "opa" }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata: { name: {{ $name }} }
+spec:
+  selector: { matchLabels: { app.kubernetes.io/name: {{ $name }}, app.kubernetes.io/instance: {{ $.Release.Name }} } }
+  endpoints:
+    - port: http
+      {{- if and $.Values.internalTls.enabled (ne $name "worker") }}
+      scheme: https
+      tlsConfig: { ca: { secret: { name: internal-ca, key: ca.crt } }, serverName: {{ $name }} }
+      {{- end }}
+---
+{{- end }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata: { name: iam-architect }
+spec:
+{{ .Files.Get "alerts.yaml" | indent 2 }}
+    - name: iam-architect-jobs
+      rules:
+        # A failed job also covers a broken audit chain, because the anchor job checks it.
+        - alert: MaintenanceJobFailed
+          expr: kube_job_failed{namespace="{{ .Release.Namespace }}", condition="true"} > 0
+          labels: { severity: critical }
+          annotations: { summary: "{{ `{{ $labels.job_name }}` }} failed", runbook: docs/operations/runbooks.md }
+        - alert: BackupTooOld
+          expr: time() - kube_cronjob_status_last_successful_time{namespace="{{ .Release.Namespace }}", cronjob="backup"} > 129600
+          labels: { severity: critical }
+          annotations: { summary: No successful backup for 36 hours, runbook: docs/operations/runbooks.md }
+        - alert: AuditNotAnchored
+          expr: time() - kube_cronjob_status_last_successful_time{namespace="{{ .Release.Namespace }}", cronjob="anchor"} > 10800
+          labels: { severity: warning }
+          annotations: { summary: The audit trail was not anchored for three hours, runbook: docs/operations/runbooks.md }
+{{- end }}

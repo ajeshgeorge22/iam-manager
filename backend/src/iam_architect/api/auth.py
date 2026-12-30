@@ -12,7 +12,7 @@ from fastapi import Depends, Request
 from sqlalchemy import delete, select, text
 
 from iam_architect.api.problems import Problem
-from iam_architect.core import events, opa
+from iam_architect.core import events, opa, tls
 from iam_architect.core.config import settings
 from iam_architect.db.models import Organization, User, UserRole
 from iam_architect.db.session import system_session, tenant_session
@@ -39,7 +39,7 @@ def _decode(token: str) -> dict[str, Any]:
     global _keys
     cfg = settings()
     if _keys is None:
-        _keys = jwt.PyJWKClient(cfg.oidc_jwks_url, cache_keys=True, lifespan=300, timeout=5)
+        _keys = jwt.PyJWKClient(cfg.oidc_jwks_url, cache_keys=True, lifespan=300, timeout=5, ssl_context=tls.context())
     return jwt.decode(
         token, _keys.get_signing_key_from_jwt(token).key, algorithms=["RS256", "ES256", "PS256"],
         audience=cfg.oidc_audience, issuer=cfg.oidc_issuer, leeway=5,

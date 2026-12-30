@@ -4,6 +4,8 @@ import structlog
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from redis.exceptions import RedisError
+from sqlalchemy.exc import InterfaceError, OperationalError
 from starlette.exceptions import HTTPException
 
 log = structlog.get_logger()
@@ -34,6 +36,13 @@ def install(app: FastAPI) -> None:
     async def invalid(_: Request, exc: RequestValidationError) -> JSONResponse:
         errors = [{"field": ".".join(str(p) for p in e["loc"][1:]), "problem": e["msg"]} for e in exc.errors()]
         return _reply(422, "The request is not valid", errors=errors)
+
+    async def unavailable(request: Request, exc: Exception) -> JSONResponse:
+        log.error("dependency_unavailable", path=request.url.path, error=type(exc).__name__)
+        return _reply(503, "A service this page needs is not available", "Try again in a moment.")
+
+    for kind in (RedisError, OperationalError, InterfaceError):
+        app.add_exception_handler(kind, unavailable)
 
     @app.exception_handler(Exception)
     async def unexpected(request: Request, exc: Exception) -> JSONResponse:

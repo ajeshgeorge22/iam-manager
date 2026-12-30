@@ -1,5 +1,5 @@
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
-export type Me = { id: string; username: string; name: string; roles: string[]; organization: string; llm_mode: "scripted" | "live" };
+export type Me = { id: string; username: string; name: string; roles: string[]; organization: string; llm_mode: "scripted" | "live"; lab: boolean };
 
 export type RequestSummary = {
   id: string; reference: string; title: string; status: string; stage: number; stage_label: string; requester: string; requester_id: string; high_risks: number; agents: string[];

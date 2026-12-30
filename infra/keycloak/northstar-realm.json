@@ -190,6 +190,17 @@
         "security_reviewer",
         "auditor"
       ]
+    },
+    {
+      "username": "service-account-iam-architect-directory",
+      "enabled": true,
+      "serviceAccountClientId": "iam-architect-directory",
+      "clientRoles": {
+        "realm-management": [
+          "view-users",
+          "query-users"
+        ]
+      }
     }
   ],
   "clients": [
@@ -237,6 +248,25 @@
         }
       ],
       "fullScopeAllowed": false
+    },
+    {
+      "clientId": "iam-architect-directory",
+      "name": "Checks whether owners of agents still have an account",
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${DIRECTORY_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": [
+        "roles",
+        "basic"
+      ],
+      "optionalClientScopes": [
+        "kc-admin-api"
+      ]
     }
   ],
   "scopeMappings": [
@@ -250,5 +280,16 @@
         "auditor"
       ]
     }
-  ]
+  ],
+  "clientScopeMappings": {
+    "realm-management": [
+      {
+        "client": "iam-architect-directory",
+        "roles": [
+          "view-users",
+          "query-users"
+        ]
+      }
+    ]
+  }
 }

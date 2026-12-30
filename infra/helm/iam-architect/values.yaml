@@ -1,43 +1,95 @@
 # Nothing here is secret. Secrets are read from Kubernetes Secrets that you create first; see docs/operations/deployment.md.
-images:
-  backend: { repository: iam-architect/backend, tag: "0.1.0" }   # use a digest in production
-  web: { repository: iam-architect/web, tag: "0.1.0" }
-  opa: { repository: openpolicyagent/opa, tag: 1.23.2-static }
+images:             # set digest (sha256:...) in production; it wins over tag
+  backend: { repository: iam-architect/backend, tag: "0.2.0", digest: "" }
+  web: { repository: iam-architect/web, tag: "0.2.0", digest: "" }
+  sandboxRunner: { repository: iam-architect/sandbox-runner-k8s, tag: "0.2.0", digest: "" }
+  sandboxJob: { repository: iam-architect/sandbox-job, tag: "0.2.0", digest: "" }
+  ops: { repository: iam-architect/ops, tag: "0.2.0", digest: "" }
+  opa: { repository: openpolicyagent/opa, tag: 1.23.3-static, digest: "sha256:897ef5d4b6620fdefbf24cc2bcb82d1fddc66d0f89235f4ca723710b722323a2" }
 imagePullSecrets: []
 
 publicUrl: https://iam-architect.example.com
 oidc:
   issuer: https://identity.example.com/realms/northstar
   jwksUrl: https://identity.example.com/realms/northstar/protocol/openid-connect/certs
-llm: { provider: scripted }   # or: anthropic, with ANTHROPIC_API_KEY in the worker secret
 
-# The Docker-based sandbox of the local setup is not deployed here, because it needs the container host's socket.
-# Without a sandbox, candidate policies cannot be tested and the workflow stops safely instead of continuing.
-sandboxUrl: http://sandbox-runner.iam-sandbox:8000
+# The first organisation owns the live policy. Every person's token must carry one of these names in the "org" claim.
+organizations: { northstar: Northstar Retail Group }
+policyOwner: northstar
+spiffeTrustDomain: northstar.example
 
-# Public half of the bundle signing key. The private half is in the promoter secret as private.pem.
-bundlePublicKey: ""
+llm:
+  provider: anthropic          # needs ANTHROPIC_API_KEY in the worker secret
+  model: claude-opus-5-6
+  allowScripted: false         # true together with provider "scripted" starts without a model; all advice is then prepared text
+
+settings: {}                   # further settings by name, for example RUN_COST_LIMIT_USD: "10"
+otlpEndpoint: ""
 
 secrets:            # name of an existing Secret for each service; every key becomes an environment variable
-  api: iam-architect-api            # DATABASE_URL REDIS_URL SANDBOX_KEY PROMOTER_KEY
-  worker: iam-architect-worker      # DATABASE_URL CHECKPOINT_URL REDIS_URL SANDBOX_KEY [ANTHROPIC_API_KEY]
-  promoter: iam-architect-promoter  # DATABASE_URL REDIS_URL PROMOTER_KEY
-  signing: iam-architect-signing    # private.pem, mounted as a file
-  web: iam-architect-web            # REDIS_URL WEB_CLIENT_SECRET
-  migrate: iam-architect-migrate    # DATABASE_URL CHECKPOINT_URL (table owner)
+  api: iam-architect-api                  # DATABASE_URL REDIS_URL SANDBOX_KEY PROMOTER_KEY
+  worker: iam-architect-worker            # DATABASE_URL CHECKPOINT_URL REDIS_URL SANDBOX_KEY [ANTHROPIC_API_KEY]
+  promoter: iam-architect-promoter        # DATABASE_URL REDIS_URL PROMOTER_KEY
+  web: iam-architect-web                  # REDIS_URL WEB_CLIENT_SECRET SESSION_KEY
+  sandboxRunner: iam-architect-sandbox    # SANDBOX_KEY
+  migrate: iam-architect-migrate          # DATABASE_URL CHECKPOINT_URL (table owner)
+  maintenance: iam-architect-maintenance  # DATABASE_URL [DIRECTORY_CLIENT_SECRET]
+  backup: iam-architect-backup            # PGPASSWORD
+  signing: iam-architect-signing          # private.pem, mounted as a file
+  anchor: iam-architect-anchor            # private.pem, mounted as a file
+
+# Public half of the bundle signing key. The private half is in the signing secret as private.pem.
+bundlePublicKey: ""
+
+# Traffic between the services is encrypted with certificates from cert-manager, which must be installed.
+internalTls:
+  enabled: true
+  duration: 2160h
+  renewBefore: 720h
+
+# A certificate authority of your own that signed the database, Redis or identity provider: a Secret with the key ca.crt.
+# It appears in the containers as /etc/iam/ca/extra.crt, for example for sslrootcert in DATABASE_URL.
+trustedCa: { secret: "" }
 
 services:
-  api: { replicas: 2, port: 8000, cpu: 250m, memory: 384Mi, limit: 768Mi, probe: /ready }
-  worker: { replicas: 2, port: 9000, cpu: 500m, memory: 1Gi, limit: 2Gi, probe: /metrics }
-  promoter: { replicas: 1, port: 8000, cpu: 100m, memory: 192Mi, limit: 384Mi, probe: /health }
-  web: { replicas: 2, port: 3000, cpu: 100m, memory: 192Mi, limit: 512Mi, probe: /login }
+  api: { replicas: 2, port: 8000, cpu: 250m, memory: 384Mi, limit: 768Mi, maxReplicas: 6 }
+  worker: { replicas: 2, port: 9000, cpu: 500m, memory: 1Gi, limit: 2Gi }
+  promoter: { replicas: 1, port: 8000, cpu: 100m, memory: 192Mi, limit: 512Mi }
+  web: { replicas: 2, port: 3000, cpu: 100m, memory: 192Mi, limit: 512Mi, maxReplicas: 6 }
 opa: { replicas: 2, cpu: 100m, memory: 128Mi, limit: 256Mi }
+autoscaling: { enabled: true, targetCpuPercent: 70 }
 
-bundleStorage: 100Mi
-ingress: { enabled: false, className: "", tlsSecret: "" }
+sandbox:
+  enabled: true
+  namespace: iam-sandbox       # used for nothing else; the chart creates it
+  runtimeClass: gvisor         # "" shares the node's kernel with generated code. Only accept that on a test cluster.
+  nodeSelector: {}
+
+maintenance:
+  directory: { enabled: true, schedule: "*/15 * * * *", url: "", clientId: iam-architect-directory }   # url defaults to oidc.issuer
+  retention: { enabled: true, schedule: "20 2 * * *", days: 730 }
+  anchor: { enabled: true, schedule: "7 * * * *", storage: 100Mi, storageClass: "" }
+
+backup:
+  enabled: true
+  schedule: "40 1 * * *"
+  host: ""                     # address of PostgreSQL
+  user: iam_backup
+  databases: iam               # separate several names with a space
+  recipient: ""                # age public key. Keep the private key outside the cluster.
+  keepDays: 14
+  storage: 10Gi
+  storageClass: ""             # use storage that is copied to another location
+
+bundleStorage: { size: 100Mi, storageClass: "" }
+ingress: { enabled: false, className: "", tlsSecret: "", annotations: {} }
 
 networkPolicy:
   enabled: true
-  # Where PostgreSQL, Redis, the identity provider, the sandbox and a live model are. Narrow this to your addresses.
-  egressCidrs: ["10.0.0.0/8"]
-  ingressNamespace: ingress-nginx
+  ingressNamespace: ingress
+  # Where PostgreSQL, Redis and the identity provider are, as NetworkPolicy egress rules. Without them nothing works.
+  dependencies: []
+  # Example: [{ to: [{ ipBlock: { cidr: 10.20.0.0/24 } }], ports: [{ port: 5432, protocol: TCP }] }]
+  apiServer: { cidrs: ["0.0.0.0/0"], ports: [443, 6443] }   # only the sandbox runner. Narrow it to your control plane.
+
+monitoring: { enabled: false, namespace: monitoring }        # needs the Prometheus operator

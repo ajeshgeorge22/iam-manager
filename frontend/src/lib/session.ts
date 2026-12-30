@@ -3,12 +3,22 @@ import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import { createClient } from "redis";
 import { client, oidc, PUBLIC_URL } from "./oidc";
+import { seal, unseal } from "./seal";
 
 export type Session = { accessToken: string; refreshToken?: string; idToken?: string; expiresAt: number };
 
-const COOKIE = "iam_session";
 const MAX_AGE = 8 * 3600;
 const secure = PUBLIC_URL.startsWith("https:");
+// With the __Host- prefix, a browser accepts the cookie only over HTTPS and only from this exact host.
+const COOKIE = secure ? "__Host-iam_session" : "iam_session";
+export const LOGIN_COOKIE = secure ? "__Host-iam_login" : "iam_login";
+const SECRET = process.env.SESSION_KEY ?? "";
+
+export const pack = (key: string, value: unknown) => seal(JSON.stringify(value), key, SECRET);
+export function unpack<T>(key: string, stored: unknown): T | null {
+  const text = stored ? unseal(String(stored), key, SECRET) : null;
+  return text ? (JSON.parse(text) as T) : null;
+}
 
 async function connect() {
   const c = createClient({ url: process.env.REDIS_URL });
@@ -19,14 +29,14 @@ async function connect() {
 let connecting: ReturnType<typeof connect> | undefined;
 export const redis = () => (connecting ??= connect());
 
-/** Only a hash is stored, so reading Redis does not give anyone a usable cookie. */
+/** Redis holds a hash of the cookie and encrypted tokens, so reading Redis does not let anyone act as a person. */
 const keyOf = (id: string) => `session:${createHash("sha256").update(id).digest("hex")}`;
 
 export const cookieOptions = (maxAge: number) => ({ httpOnly: true, sameSite: "lax" as const, secure, path: "/", maxAge });
 
 export async function createSession(session: Session) {
   const id = randomBytes(32).toString("base64url");
-  await (await redis()).set(keyOf(id), JSON.stringify(session), { expiration: { type: "EX", value: MAX_AGE } });
+  await (await redis()).set(keyOf(id), pack(keyOf(id), session), { expiration: { type: "EX", value: MAX_AGE } });
   (await cookies()).set(COOKIE, id, cookieOptions(MAX_AGE));
 }
 
@@ -35,8 +45,8 @@ export async function endSession(): Promise<Session | null> {
   const id = jar.get(COOKIE)?.value;
   if (!id) return null;
   const stored = await (await redis()).getDel(keyOf(id));
-  jar.delete(COOKIE);
-  return stored ? (JSON.parse(String(stored)) as Session) : null;
+  jar.delete({ name: COOKIE, path: "/", secure });
+  return unpack<Session>(keyOf(id), stored);
 }
 
 /** Returns a session with a usable access token, refreshing it when needed. */
@@ -45,10 +55,7 @@ export async function getSession(): Promise<Session | null> {
   if (!id) return null;
   const store = await redis();
   const key = keyOf(id);
-  const read = async () => {
-    const raw = await store.get(key);
-    return raw ? (JSON.parse(String(raw)) as Session) : null;
-  };
+  const read = async () => unpack<Session>(key, await store.get(key));
   const session = await read();
   if (!session || session.expiresAt > Date.now() + 15_000) return session;
   if (!session.refreshToken) return null;
@@ -71,7 +78,7 @@ export async function getSession(): Promise<Session | null> {
       idToken: tokens.id_token ?? session.idToken,
       expiresAt: Date.now() + (tokens.expires_in ?? 60) * 1000,
     };
-    await store.set(key, JSON.stringify(next), { expiration: "KEEPTTL" });
+    await store.set(key, pack(key, next), { expiration: "KEEPTTL" });
     return next;
   } catch {
     await store.del(key);

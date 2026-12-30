@@ -1,0 +1,37 @@
+{{- if .Values.internalTls.enabled }}
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata: { name: internal-root }
+spec: { selfSigned: {} }
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: { name: internal-ca }
+spec:
+  isCA: true
+  commonName: IAM Architect internal
+  secretName: internal-ca
+  duration: 43800h
+  renewBefore: 8760h
+  privateKey: { algorithm: ECDSA, size: 256 }
+  issuerRef: { name: internal-root, kind: Issuer }
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata: { name: internal }
+spec: { ca: { secretName: internal-ca } }
+{{- range $name := list "api" "promoter" "opa" "sandbox-runner" }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: { name: {{ $name }} }
+spec:
+  secretName: {{ $name }}-tls
+  duration: {{ $.Values.internalTls.duration }}
+  renewBefore: {{ $.Values.internalTls.renewBefore }}
+  privateKey: { algorithm: ECDSA, size: 256, rotationPolicy: Always }
+  usages: [server auth]
+  dnsNames: [{{ $name }}, {{ $name }}.{{ $.Release.Namespace }}, {{ $name }}.{{ $.Release.Namespace }}.svc]
+  issuerRef: { name: internal, kind: Issuer }
+{{- end }}
+{{- end }}

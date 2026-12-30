@@ -10,6 +10,7 @@ from sqlalchemy.orm import defer
 from iam_architect.api.auth import CurrentUser, authorize
 from iam_architect.api.common import version_info
 from iam_architect.api.problems import Problem
+from iam_architect.core import tls
 from iam_architect.core.config import settings
 from iam_architect.core.hashing import sha256_of, sign
 from iam_architect.db import models as m
@@ -121,7 +122,7 @@ async def _ask_promoter(action: str, document: dict[str, str]) -> dict[str, Any]
     cfg = settings()
     if cfg.promoter_key is None:
         raise Problem(503, "Promotion is not configured")
-    async with httpx.AsyncClient(base_url=cfg.promoter_url, timeout=60) as client:
+    async with httpx.AsyncClient(base_url=cfg.promoter_url, timeout=60, verify=tls.context()) as client:
         request = client.build_request("POST", f"/{action}", json=document)
         request.headers["X-Signature"] = sign(cfg.promoter_key.get_secret_value(), action.encode() + request.content)
         try:

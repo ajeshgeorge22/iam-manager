@@ -1,0 +1,18 @@
+# The production chart with test addresses. Only two safeguards are relaxed: there is no language model, and
+# there is a second organisation, so that the tests can check isolation.
+images:
+  backend: { repository: iam-architect/backend }
+publicUrl: https://iam.northstar.test
+oidc: { issuer: https://id.northstar.test/realms/northstar, jwksUrl: https://id.northstar.test/realms/northstar/protocol/openid-connect/certs }
+organizations: { northstar: Northstar Retail Group, contoso: Contoso Outfitters }
+llm: { provider: scripted, allowScripted: true }
+trustedCa: { secret: test-ca }
+ingress: { enabled: true, className: traefik, tlsSecret: public-tls }
+backup: { host: postgres.iam-deps.svc, databases: iam keycloak, storage: 1Gi }
+networkPolicy:
+  ingressNamespace: kube-system
+  dependencies:
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: iam-deps } } }]
+      ports: [{ port: 5432, protocol: TCP }, { port: 6379, protocol: TCP }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } } }]
+      ports: [{ port: 8443, protocol: TCP }]

@@ -1,18 +1,28 @@
 // Drives an installed Chrome against the running platform. Nothing here is mocked.
 import { execFileSync } from "node:child_process";
+import { request } from "node:https";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import puppeteer from "puppeteer-core";
 
 export const ROOT = fileURLToPath(new URL("..", import.meta.url));
-export const WEB = "http://localhost:3000", STORE = "http://localhost:3001", SUPPLIER = "http://localhost:3002";
+// CLUSTER=1 uses the test cluster from scripts/cluster.py. Its names exist only there, and its certificate authority is a test one.
+const CLUSTER = !!process.env.CLUSTER;
+export const WEB = CLUSTER ? "https://iam.northstar.test" : "http://localhost:3000", STORE = "http://localhost:3001", SUPPLIER = "http://localhost:3002";
 const CHROME = [process.env.CHROME_PATH, "C:/Program Files/Google/Chrome/Application/chrome.exe", "/usr/bin/google-chrome", "/usr/bin/chromium", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].find((p) => p && existsSync(p));
 export const PASSWORD = process.env.DEMO_PASSWORD ?? readFileSync(`${ROOT}/.env`, "utf8").match(/^DEMO_PASSWORD=(.*)$/m)[1].trim();
 
 export async function open(viewport = { width: 1440, height: 900 }) {
   if (!CHROME) throw new Error("Chrome was not found. Set CHROME_PATH.");
-  const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--no-first-run", ...(process.env.CI ? ["--no-sandbox"] : [])], defaultViewport: viewport });
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, acceptInsecureCerts: CLUSTER, args: ["--no-first-run", ...(CLUSTER ? ["--host-resolver-rules=MAP *.northstar.test:443 127.0.0.1:8443"] : []), ...(process.env.CI ? ["--no-sandbox"] : [])], defaultViewport: viewport });
   return browser;
+}
+
+/** A call from outside the browser. Returns the status. */
+export function send(path, options) {
+  if (!CLUSTER) return fetch(WEB + path, options).then((r) => r.status);
+  const host = new URL(WEB).hostname;
+  return new Promise((done, fail) => request({ host: "127.0.0.1", port: 8443, servername: host, path, method: options.method, headers: { Host: host, ...options.headers }, rejectUnauthorized: false }, (r) => { r.resume(); done(r.statusCode); }).on("error", fail).end(options.body));
 }
 
 /** A separate browser profile, signed in as one sample person through Keycloak's own page. */

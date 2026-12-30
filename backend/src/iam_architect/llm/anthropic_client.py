@@ -53,7 +53,7 @@ class AnthropicClient:
             ) as stream:
                 message = await stream.get_final_message()
         except anthropic.APIStatusError as exc:
-            raise LLMError(f"provider returned {exc.status_code}", retryable=exc.status_code >= 500) from exc
+            raise LLMError(f"provider returned {exc.status_code}", retryable=exc.status_code >= 500 or exc.status_code in (408, 409, 429)) from exc
         except anthropic.APIConnectionError as exc:
             raise LLMError("provider could not be reached", retryable=True) from exc
 

@@ -45,6 +45,11 @@ async def test_writing_into_another_organisation_is_refused(databases):
     ("API_", "DELETE FROM audit.audit_events"),
     ("API_", "SELECT * FROM graph.checkpoints"),
     ("API_", "SELECT * FROM app.pending_jobs()"),
+    ("API_", "SELECT app.purge_request(gen_random_uuid())"),
+    ("WORKER_", "SELECT app.purge_request(gen_random_uuid())"),
+    ("MAINTENANCE_", "DELETE FROM app.architecture_requests"),
+    ("MAINTENANCE_", "SELECT content FROM app.artifact_versions"),
+    ("MAINTENANCE_", "UPDATE app.registered_agents SET owner = 'x'"),
 ])
 async def test_each_service_lacks_dangerous_permissions(databases, who, statement):
     ids = await orgs(databases[who])

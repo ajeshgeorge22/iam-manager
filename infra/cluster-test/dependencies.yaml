@@ -1,0 +1,147 @@
+# What an organisation normally operates itself: certificates, PostgreSQL, Redis and Keycloak. For the test cluster only:
+# one copy of each and throwaway passwords, but encrypted connections like in production.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata: { name: test-root }
+spec: { selfSigned: {} }
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: { name: test-ca, namespace: cert-manager }
+spec: { isCA: true, commonName: Northstar test CA, secretName: test-ca, privateKey: { algorithm: ECDSA, size: 256 }, issuerRef: { name: test-root, kind: ClusterIssuer } }
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata: { name: test-ca }
+spec: { ca: { secretName: test-ca } }
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: { name: database, namespace: iam-deps }
+spec: { secretName: database-tls, dnsNames: [postgres.iam-deps.svc, redis.iam-deps.svc], issuerRef: { name: test-ca, kind: ClusterIssuer } }
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: { name: identity, namespace: iam-deps }
+spec: { secretName: identity-tls, dnsNames: [id.northstar.test], issuerRef: { name: test-ca, kind: ClusterIssuer } }
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: { name: public, namespace: iam }
+spec: { secretName: public-tls, dnsNames: [iam.northstar.test], issuerRef: { name: test-ca, kind: ClusterIssuer } }
+---
+# Pods reach the public names through the ingress, like browsers do.
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: coredns-custom, namespace: kube-system }
+data:
+  northstar.override: |
+    rewrite name exact id.northstar.test traefik.kube-system.svc.cluster.local
+    rewrite name exact iam.northstar.test traefik.kube-system.svc.cluster.local
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: postgres, namespace: iam-deps }
+spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 2Gi } } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: postgres, namespace: iam-deps }
+spec:
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: postgres } }
+  template:
+    metadata: { labels: { app: postgres } }
+    spec:
+      securityContext: { fsGroup: 999 }
+      containers:
+        - name: postgres
+          image: pgvector/pgvector:pg17
+          imagePullPolicy: IfNotPresent
+          args: [-c, ssl=on, -c, ssl_cert_file=/tls/tls.crt, -c, ssl_key_file=/tls/tls.key, -c, hba_file=/conf/pg_hba.conf]
+          env: [{ name: PGDATA, value: /var/lib/postgresql/data/pg }, { name: POSTGRES_PASSWORD, valueFrom: { secretKeyRef: { name: deps, key: DB_ADMIN_PASSWORD } } }]
+          readinessProbe: { exec: { command: [pg_isready, -h, 127.0.0.1, -U, postgres] }, periodSeconds: 3 }
+          volumeMounts: [{ name: data, mountPath: /var/lib/postgresql/data }, { name: tls, mountPath: /tls }, { name: conf, mountPath: /conf }]
+      volumes:
+        - { name: data, persistentVolumeClaim: { claimName: postgres } }
+        - { name: tls, secret: { secretName: database-tls, defaultMode: 0440 } }
+        - { name: conf, configMap: { name: pg-hba } }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: pg-hba, namespace: iam-deps }
+data:
+  # From the network, only encrypted connections are accepted.
+  pg_hba.conf: |
+    local all all trust
+    host all all 127.0.0.1/32 scram-sha-256
+    hostssl all all all scram-sha-256
+---
+apiVersion: v1
+kind: Service
+metadata: { name: postgres, namespace: iam-deps }
+spec: { selector: { app: postgres }, ports: [{ port: 5432 }] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: redis, namespace: iam-deps }
+spec:
+  selector: { matchLabels: { app: redis } }
+  template:
+    metadata: { labels: { app: redis } }
+    spec:
+      securityContext: { runAsUser: 999, fsGroup: 999 }
+      containers:
+        - name: redis
+          image: redis:7.4-alpine
+          imagePullPolicy: IfNotPresent
+          command: [sh, -c, 'exec redis-server --port 0 --tls-port 6379 --tls-cert-file /tls/tls.crt --tls-key-file /tls/tls.key --tls-auth-clients no --requirepass "$REDIS_PASSWORD" --maxmemory 128mb --maxmemory-policy volatile-lru --save ""']
+          env: [{ name: REDIS_PASSWORD, valueFrom: { secretKeyRef: { name: deps, key: REDIS_PASSWORD } } }]
+          readinessProbe: { tcpSocket: { port: 6379 }, periodSeconds: 3 }
+          volumeMounts: [{ name: tls, mountPath: /tls }]
+      volumes: [{ name: tls, secret: { secretName: database-tls, defaultMode: 0440 } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: redis, namespace: iam-deps }
+spec: { selector: { app: redis }, ports: [{ port: 6379 }] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: keycloak, namespace: iam-deps }
+spec:
+  selector: { matchLabels: { app: keycloak } }
+  template:
+    metadata: { labels: { app: keycloak } }
+    spec:
+      containers:
+        - name: keycloak
+          image: keycloak/keycloak:26.8.4
+          imagePullPolicy: IfNotPresent
+          # Production mode, not start-dev. The ingress ends the encrypted connection.
+          args: [start, --import-realm, --hostname=https://id.northstar.test, --http-enabled=true, --proxy-headers=xforwarded, --health-enabled=true]
+          envFrom: [{ secretRef: { name: keycloak } }]
+          env:
+            - { name: KC_DB, value: postgres }
+            - { name: KC_DB_URL, value: "jdbc:postgresql://postgres.iam-deps.svc:5432/keycloak?sslmode=verify-full&sslrootcert=/tls/ca.crt" }
+            - { name: KC_DB_USERNAME, value: keycloak }
+            - { name: KC_CACHE, value: local }
+            - { name: JAVA_OPTS_KC_HEAP, value: "-Xms128m -Xmx512m" }
+          startupProbe: { httpGet: { path: /health/ready, port: 9000 }, periodSeconds: 5, failureThreshold: 80 }
+          readinessProbe: { httpGet: { path: /health/ready, port: 9000 }, periodSeconds: 5 }
+          volumeMounts: [{ name: realm, mountPath: /opt/keycloak/data/import }, { name: tls, mountPath: /tls }]
+      volumes:
+        - { name: realm, configMap: { name: realm } }
+        - { name: tls, secret: { secretName: database-tls, items: [{ key: ca.crt, path: ca.crt }] } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: keycloak, namespace: iam-deps }
+spec: { selector: { app: keycloak }, ports: [{ port: 8080 }] }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: { name: identity, namespace: iam-deps }
+spec:
+  tls: [{ hosts: [id.northstar.test], secretName: identity-tls }]
+  rules: [{ host: id.northstar.test, http: { paths: [{ path: /, pathType: Prefix, backend: { service: { name: keycloak, port: { number: 8080 } } } }] } }]

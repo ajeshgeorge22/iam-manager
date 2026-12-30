@@ -5,6 +5,7 @@ import json
 import os
 import signal
 import uuid
+from pathlib import Path
 from typing import Any
 
 os.environ.setdefault("LANGGRAPH_STRICT_MSGPACK", "true")
@@ -32,6 +33,7 @@ from iam_architect.llm.base import get_client
 
 log = structlog.get_logger()
 POLL_SECONDS = 10
+HEARTBEAT = Path("/tmp/heartbeat")  # noqa: S108
 PARALLEL_RUNS = 2
 
 
@@ -49,6 +51,8 @@ class Worker:
                 async with system_session() as session:
                     for org, request_id in await session.execute(text("SELECT * FROM app.pending_jobs()")):
                         self.start(org, request_id)
+                # Written only after the database answered. A worker that hangs stops writing and is restarted.
+                HEARTBEAT.touch()
             except Exception as exc:
                 log.error("poll_failed", error=str(exc)[:300])
             try:
@@ -56,8 +60,11 @@ class Worker:
             except TimeoutError:
                 continue
         listener.cancel()
-        for task in self.active.values():
+        # Unfinished runs keep their last checkpoint. Another worker continues them.
+        running = list(self.active.values())
+        for task in running:
             task.cancel()
+        await asyncio.gather(*running, return_exceptions=True)
 
     async def listen(self) -> None:
         while True:

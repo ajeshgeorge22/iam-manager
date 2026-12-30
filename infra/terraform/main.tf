@@ -102,6 +102,56 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "organization" {
   claim_value = var.organization
 }
 
+# Used by the job that suspends agents whose owner no longer has an account. It can read people and nothing else.
+resource "keycloak_openid_client" "directory" {
+  realm_id                     = keycloak_realm.platform.id
+  client_id                    = "iam-architect-directory"
+  access_type                  = "CONFIDENTIAL"
+  standard_flow_enabled        = false
+  direct_access_grants_enabled = false
+  service_accounts_enabled     = true
+  full_scope_allowed           = false
+}
+
+resource "keycloak_openid_client_optional_scopes" "directory" {
+  realm_id        = keycloak_realm.platform.id
+  client_id       = keycloak_openid_client.directory.id
+  optional_scopes = ["kc-admin-api"]
+}
+
+data "keycloak_openid_client" "realm_management" {
+  realm_id  = keycloak_realm.platform.id
+  client_id = "realm-management"
+}
+
+data "keycloak_role" "reads_people" {
+  for_each  = toset(["view-users", "query-users"])
+  realm_id  = keycloak_realm.platform.id
+  client_id = data.keycloak_openid_client.realm_management.id
+  name      = each.key
+}
+
+resource "keycloak_openid_client_service_account_role" "directory" {
+  for_each                = data.keycloak_role.reads_people
+  realm_id                = keycloak_realm.platform.id
+  service_account_user_id = keycloak_openid_client.directory.service_account_user_id
+  client_id               = data.keycloak_openid_client.realm_management.id
+  role                    = each.value.name
+}
+
+resource "keycloak_generic_role_mapper" "directory" {
+  for_each  = data.keycloak_role.reads_people
+  realm_id  = keycloak_realm.platform.id
+  client_id = keycloak_openid_client.directory.id
+  role_id   = each.value.id
+}
+
+output "directory_client_secret" {
+  description = "Store this in the iam-architect-maintenance Secret as DIRECTORY_CLIENT_SECRET."
+  value       = keycloak_openid_client.directory.client_secret
+  sensitive   = true
+}
+
 output "web_client_secret" {
   description = "Store this in the iam-architect-web Secret as WEB_CLIENT_SECRET. It is also in the Terraform state, so protect the state."
   value       = keycloak_openid_client.web.client_secret

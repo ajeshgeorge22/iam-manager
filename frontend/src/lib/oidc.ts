@@ -24,8 +24,8 @@ export function oidc(): client.Configuration {
       "iam-architect-web",
       process.env.WEB_CLIENT_SECRET,
     );
-    // Lab only: traffic stays on this machine. A deployment uses HTTPS and removes this line.
-    client.allowInsecureRequests(config);
+    // Only the local setup uses http. Production settings with http are refused at start.
+    if (INTERNAL.startsWith("http://") && process.env.ENVIRONMENT !== "production") client.allowInsecureRequests(config);
   }
   return config;
 }

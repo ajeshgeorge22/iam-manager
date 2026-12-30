@@ -1,18 +1,25 @@
+{{- $scheme := include "scheme" . }}
 {{- $commands := dict
-  "api" (list "uvicorn" "iam_architect.api.main:app" "--host" "0.0.0.0" "--port" "8000" "--no-access-log")
+  "api" (list "python" "-m" "iam_architect.serve" "iam_architect.api.main:app" "8000")
   "worker" (list "python" "-m" "iam_architect.worker")
-  "promoter" (list "uvicorn" "iam_architect.promoter.main:app" "--host" "0.0.0.0" "--port" "8000" "--no-access-log") }}
+  "promoter" (list "python" "-m" "iam_architect.serve" "iam_architect.promoter.main:app" "8000")
+  "web" (list "sh" "-c" "cat /etc/iam/ca/*.crt > /tmp/ca.pem 2>/dev/null; export NODE_EXTRA_CA_CERTS=/tmp/ca.pem; exec node server.js") }}
 {{- range $name, $s := .Values.services }}
 {{- $web := eq $name "web" }}
+{{- $serves := and $.Values.internalTls.enabled (has $name (list "api" "promoter")) }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ $name }}
   labels: {{- include "labels" (dict "name" $name "root" $) | nindent 4 }}
 spec:
+  {{- if not (and $s.maxReplicas $.Values.autoscaling.enabled) }}
   replicas: {{ $s.replicas }}
+  {{- end }}
   {{- if eq $name "promoter" }}
   strategy: { type: Recreate }
+  {{- else }}
+  strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
   {{- end }}
   selector: { matchLabels: { app.kubernetes.io/name: {{ $name }}, app.kubernetes.io/instance: {{ $.Release.Name }} } }
   template:
@@ -20,43 +27,56 @@ spec:
       labels: {{- include "labels" (dict "name" $name "root" $) | nindent 8 }}
     spec:
       automountServiceAccountToken: false
+      enableServiceLinks: false
       {{- with $.Values.imagePullSecrets }}
       imagePullSecrets: {{- toYaml . | nindent 8 }}
       {{- end }}
       securityContext: {{- include "podSecurity" (ternary 1000 10001 $web) | nindent 8 }}
-      terminationGracePeriodSeconds: 30
+      terminationGracePeriodSeconds: 40
+      {{- include "spread" (dict "name" $name "root" $) | nindent 6 }}
       containers:
         - name: {{ $name }}
-          {{- $image := ternary $.Values.images.web $.Values.images.backend $web }}
-          image: "{{ $image.repository }}:{{ $image.tag }}"
-          {{- with index $commands $name }}
-          command: {{- toYaml . | nindent 12 }}
-          {{- end }}
+          image: {{ include "image" (ternary $.Values.images.web $.Values.images.backend $web) }}
+          command: {{- toYaml (index $commands $name) | nindent 12 }}
           securityContext: {{- include "containerSecurity" $ | nindent 12 }}
           envFrom: [{ secretRef: { name: {{ index $.Values.secrets $name }} } }]
           env:
             {{- if $web }}
-            - { name: API_URL, value: "http://api:8000" }
+            - { name: ENVIRONMENT, value: production }
+            - { name: API_URL, value: "{{ $scheme }}://api:8000" }
             - { name: OIDC_ISSUER, value: {{ $.Values.oidc.issuer | quote }} }
             - { name: OIDC_INTERNAL_URL, value: {{ $.Values.oidc.issuer | quote }} }
             - { name: PUBLIC_URL, value: {{ $.Values.publicUrl | quote }} }
             {{- else }}
-            - { name: SERVICE_NAME, value: {{ $name }} }
-            - { name: OPA_URL, value: "http://opa:8181" }
-            - { name: OIDC_ISSUER, value: {{ $.Values.oidc.issuer | quote }} }
-            - { name: OIDC_JWKS_URL, value: {{ $.Values.oidc.jwksUrl | quote }} }
-            - { name: PROMOTER_URL, value: "http://promoter:8000" }
-            - { name: SANDBOX_URL, value: {{ $.Values.sandboxUrl | quote }} }
-            - { name: LLM_PROVIDER, value: {{ $.Values.llm.provider }} }
+            {{- include "pythonEnv" (dict "name" $name "root" $) | nindent 12 }}
+            {{- end }}
+            {{- if $serves }}
+            - { name: TLS_CERT_FILE, value: /etc/iam/tls/tls.crt }
+            - { name: TLS_KEY_FILE, value: /etc/iam/tls/tls.key }
             {{- end }}
           ports: [{ name: http, containerPort: {{ $s.port }} }]
-          readinessProbe: { httpGet: { path: {{ $s.probe }}, port: http }, periodSeconds: 10 }
-          livenessProbe: { tcpSocket: { port: http }, initialDelaySeconds: 20, periodSeconds: 20 }
+          {{- if eq $name "worker" }}
+          # The file is touched after every successful look at the database. A worker that hangs stops doing that.
+          {{- $alive := `test $(($(date +%s) - $(stat -c %Y /tmp/heartbeat))) -lt 90` }}
+          startupProbe: { exec: { command: [sh, -c, test -f /tmp/heartbeat] }, periodSeconds: 5, failureThreshold: 60 }
+          livenessProbe: { exec: { command: [sh, -c, {{ $alive | quote }}] }, periodSeconds: 30, failureThreshold: 3 }
+          {{- else }}
+          {{- $probe := index (dict "api" "/ready" "promoter" "/health" "web" "/login") $name }}
+          startupProbe: { httpGet: { path: {{ ternary "/login" "/health" $web }}, port: http, scheme: {{ ternary "HTTPS" "HTTP" (not (not $serves)) }} }, periodSeconds: 3, failureThreshold: 60 }
+          readinessProbe: { httpGet: { path: {{ $probe }}, port: http, scheme: {{ ternary "HTTPS" "HTTP" (not (not $serves)) }} }, periodSeconds: 5, timeoutSeconds: 4 }
+          livenessProbe: { httpGet: { path: {{ ternary "/login" "/health" $web }}, port: http, scheme: {{ ternary "HTTPS" "HTTP" (not (not $serves)) }} }, periodSeconds: 20, timeoutSeconds: 5, failureThreshold: 4 }
+          # Gives the load balancer time to stop sending new calls.
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
+          {{- end }}
           resources: { requests: { cpu: {{ $s.cpu }}, memory: {{ $s.memory }} }, limits: { memory: {{ $s.limit }} } }
           volumeMounts:
             - { name: tmp, mountPath: /tmp }
+            - { name: ca, mountPath: /etc/iam/ca, readOnly: true }
+            {{- if $serves }}
+            - { name: tls, mountPath: /etc/iam/tls, readOnly: true }
+            {{- end }}
             {{- if $web }}
-            - { name: tmp, mountPath: /app/.next/cache, subPath: next-cache }
+            - { name: cache, mountPath: /app/.next/cache }
             {{- end }}
             {{- if eq $name "promoter" }}
             - { name: signing, mountPath: /keys/bundle, readOnly: true }
@@ -64,6 +84,13 @@ spec:
             {{- end }}
       volumes:
         - { name: tmp, emptyDir: { sizeLimit: 128Mi } }
+        {{- include "caVolume" (dict "root" $) | nindent 8 }}
+        {{- if $serves }}
+        {{- include "tlsVolume" $name | nindent 8 }}
+        {{- end }}
+        {{- if $web }}
+        - { name: cache, emptyDir: { sizeLimit: 128Mi } }
+        {{- end }}
         {{- if eq $name "promoter" }}
         - { name: signing, secret: { secretName: {{ $.Values.secrets.signing }}, defaultMode: 0440 } }
         - { name: bundles, persistentVolumeClaim: { claimName: bundles } }
@@ -78,13 +105,36 @@ spec:
   selector: { app.kubernetes.io/name: {{ $name }}, app.kubernetes.io/instance: {{ $.Release.Name }} }
   ports: [{ name: http, port: {{ $s.port }}, targetPort: http }]
 ---
+{{- if and $s.maxReplicas $.Values.autoscaling.enabled }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: {{ $name }} }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: {{ $name }} }
+  minReplicas: {{ $s.replicas }}
+  maxReplicas: {{ $s.maxReplicas }}
+  metrics: [{ type: Resource, resource: { name: cpu, target: { type: Utilization, averageUtilization: {{ $.Values.autoscaling.targetCpuPercent }} } } }]
+---
+{{- end }}
+{{- if gt (int $s.replicas) 1 }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: {{ $name }} }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app.kubernetes.io/name: {{ $name }}, app.kubernetes.io/instance: {{ $.Release.Name }} } }
+---
+{{- end }}
 {{- end }}
 apiVersion: v1
 kind: PersistentVolumeClaim
-metadata: { name: bundles }
+metadata: { name: bundles, annotations: { helm.sh/resource-policy: keep } }
 spec:
   accessModes: [ReadWriteOnce]
-  resources: { requests: { storage: {{ .Values.bundleStorage }} } }
+  {{- with .Values.bundleStorage.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources: { requests: { storage: {{ .Values.bundleStorage.size }} } }
 ---
 apiVersion: batch/v1
 kind: Job
@@ -93,27 +143,41 @@ metadata:
   annotations: { helm.sh/hook: "pre-install,pre-upgrade", helm.sh/hook-delete-policy: "before-hook-creation,hook-succeeded" }
 spec:
   backoffLimit: 2
+  activeDeadlineSeconds: 600
   template:
     metadata:
       labels: {{- include "labels" (dict "name" "migrate" "root" $) | nindent 8 }}
     spec:
       restartPolicy: Never
       automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
       securityContext: {{- include "podSecurity" 10001 | nindent 8 }}
       containers:
         - name: migrate
-          image: "{{ .Values.images.backend.repository }}:{{ .Values.images.backend.tag }}"
+          image: {{ include "image" .Values.images.backend }}
           command: ["python", "-m", "iam_architect.db.setup"]
           securityContext: {{- include "containerSecurity" $ | nindent 12 }}
           envFrom: [{ secretRef: { name: {{ .Values.secrets.migrate }} } }]
+          env:
+            {{- include "pythonEnv" (dict "name" "migrate" "root" $) | nindent 12 }}
+            - { name: REDIS_URL, value: "rediss://not-used" }
           resources: { requests: { cpu: 100m, memory: 512Mi }, limits: { memory: 1Gi } }
-          volumeMounts: [{ name: tmp, mountPath: /tmp }]
-      volumes: [{ name: tmp, emptyDir: {} }]
+          volumeMounts: [{ name: tmp, mountPath: /tmp }, { name: ca, mountPath: /etc/iam/ca, readOnly: true }]
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        {{- include "caVolume" (dict "root" $ "early" true) | nindent 8 }}
 {{- if .Values.ingress.enabled }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
-metadata: { name: web }
+metadata:
+  name: web
+  {{- with .Values.ingress.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
   ingressClassName: {{ .Values.ingress.className }}
   tls: [{ hosts: [{{ (urlParse .Values.publicUrl).host }}], secretName: {{ required "ingress.tlsSecret is required" .Values.ingress.tlsSecret }} }]

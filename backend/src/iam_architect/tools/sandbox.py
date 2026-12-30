@@ -6,6 +6,7 @@ from typing import Any, Literal
 import httpx
 from pydantic import BaseModel
 
+from iam_architect.core import tls
 from iam_architect.core.config import settings
 from iam_architect.core.hashing import sign
 
@@ -26,7 +27,7 @@ async def run(template: str, files: list[dict[str, str]]) -> JobResult:
     body = json.dumps({"template": template, "files": files}).encode()
     headers = {"X-Signature": sign(key.get_secret_value(), body), "Content-Type": "application/json"}
     try:
-        async with httpx.AsyncClient(base_url=settings().sandbox_url, timeout=150) as client:
+        async with httpx.AsyncClient(base_url=settings().sandbox_url, timeout=150, verify=tls.context()) as client:
             response = await client.post("/jobs", content=body, headers=headers)
             response.raise_for_status()
             return JobResult.model_validate(response.json())

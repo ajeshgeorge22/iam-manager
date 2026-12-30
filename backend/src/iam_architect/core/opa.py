@@ -6,6 +6,7 @@ from typing import Any
 import httpx
 import structlog
 
+from iam_architect.core import tls
 from iam_architect.core.config import settings
 from iam_architect.core.telemetry import DECISIONS, OPA_SECONDS
 
@@ -25,7 +26,7 @@ _client: httpx.AsyncClient | None = None
 def client() -> httpx.AsyncClient:
     global _client
     if _client is None:
-        _client = httpx.AsyncClient(base_url=settings().opa_url, timeout=2.0)
+        _client = httpx.AsyncClient(base_url=settings().opa_url, timeout=2.0, verify=tls.context())
     return _client
 
 

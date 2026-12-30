@@ -32,8 +32,6 @@ log = structlog.get_logger()
 BUNDLES = Path(os.environ.get("BUNDLE_DIR", "/bundles"))
 KEY = Path(os.environ.get("BUNDLE_KEY_FILE", "/keys/bundle/private.pem"))
 POLICIES = Path(settings().policies_dir)
-# The lab has one live policy, and it belongs to one organisation.
-POLICY_OWNER = "northstar"
 CAPABILITIES = "--capabilities=/opt/capabilities.json"
 CURRENT = BUNDLES / "retail.tar.gz"
 
@@ -201,7 +199,8 @@ async def _job(request: Request, signature: str, action: str) -> Job:
         raise HTTPException(422, "invalid job") from exc
     async with system_session() as session:
         slug = await session.scalar(select(m.Organization.slug).where(m.Organization.id == job.organization_id))
-    if slug != POLICY_OWNER:
+    # There is one live policy, and it belongs to one organisation.
+    if slug != settings().policy_owner:
         raise HTTPException(409, "this organisation does not own the live policy")
     return job
 

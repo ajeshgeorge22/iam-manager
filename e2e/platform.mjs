@@ -1,5 +1,5 @@
 // The complete journey in a real browser: submit, watch, review, approve, promote, roll back, verify the audit trail.
-import { WEB, checks, must, open, person, press, sees, text } from "./lib.mjs";
+import { WEB, checks, must, open, person, press, sees, send, text } from "./lib.mjs";
 
 const t = checks();
 const browser = await open();
@@ -102,9 +102,9 @@ try {
   await t.check("A form on another website cannot act for a signed-in person", async () => {
     const status = await rosa.evaluate(async () => (await fetch("/api/v1/policies/rollback", { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain" }, body: "{}" })).status);
     // Same-origin fetches carry the right Origin header, so check a forged one from outside the browser too.
-    const cookies = (await rosa.browserContext().cookies()).filter((c) => c.domain === "localhost").map((c) => `${c.name}=${c.value}`).join("; ");
-    const forged = await fetch(`${WEB}/api/v1/policies/rollback`, { method: "POST", headers: { Cookie: cookies, Origin: "https://evil.example", "Content-Type": "application/json" }, body: "{}" });
-    must(forged.status === 403, `forged request answered ${forged.status}`);
+    const cookies = (await rosa.browserContext().cookies()).filter((c) => c.domain === new URL(WEB).hostname).map((c) => `${c.name}=${c.value}`).join("; ");
+    const forged = await send("/api/v1/policies/rollback", { method: "POST", headers: { Cookie: cookies, Origin: "https://evil.example", "Content-Type": "application/json" }, body: "{}" });
+    must(cookies && forged === 403, `forged request answered ${forged}`);
     return `Foreign origin refused with 403 (own origin: ${status})`;
   });
 
