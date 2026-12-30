@@ -156,3 +156,7 @@ Next: connect and evaluate a live model, and show delegation from a person to an
 ## Disclaimer
 
 An independent portfolio project with an invented company and synthetic data, not affiliated with any employer or retailer. It is not certified, makes no claim of compliance, and must not handle real identities without an independent security assessment, penetration test and approval by the deploying organisation.
+
+## License
+
+[MIT](LICENSE). Copyright (c) 2026 Ajesh George. The software that this project downloads and runs keeps its own licences.
