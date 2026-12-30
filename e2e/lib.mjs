@@ -71,6 +71,8 @@ export function checks() {
       } catch (e) {
         results.push({ name, passed: false, detail: String(e.message).split("\n")[0] });
         console.log(`FAIL  ${name}: ${e.message}`);
+        // Shown on the page of the run, so nobody has to search the log.
+        if (process.env.GITHUB_ACTIONS) console.log(`::error title=${name.replace(/[:,]/g, " ")}::${e.message.replace(/%/g, "%25").replace(/\r?\n/g, "%0A")}`);
       }
     },
     finish() {

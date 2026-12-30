@@ -93,7 +93,8 @@ jobs:
         with: { python-version: "3.12" }
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 24 }
-      - name: Install the production chart on a two-node cluster
+      - id: install
+        name: Install the production chart on a two-node cluster
         run: python scripts/cluster.py up
       - name: The complete journey in a browser
         run: |
@@ -101,7 +102,16 @@ jobs:
           export DEMO_PASSWORD CLUSTER=1
           cd e2e && npm ci --no-audit --no-fund && node platform.mjs
       - name: Network, sandbox, certificates, jobs, restore and failures
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}   # also when the journey failed, to see everything at once
         run: python scripts/cluster_checks.py
       - name: State of the cluster
         if: failure()
-        run: python scripts/cluster.py kubectl get pods,events -A
+        run: |
+          k() { python scripts/cluster.py kubectl "$@"; }
+          {
+            free -m; nproc; df -h / | tail -1
+            k get pods -A -o wide
+            k get events -A --field-selector type=Warning --sort-by=.lastTimestamp | tail -30
+            for s in worker api sandbox-runner promoter; do echo "== $s"; k -n iam logs -l "app.kubernetes.io/name=$s" --tail=400 --prefix=false | grep -iE 'warn|error|fail|Traceback' | tail -12 || true; done
+          } 2>&1 | cut -c1-400 | tee state.txt
+          printf '::notice title=State of the cluster::%s\n' "$(sed 's/%/%25/g' state.txt | sed ':a;N;$!ba;s/\n/%0A/g')"

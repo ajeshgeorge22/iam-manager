@@ -112,6 +112,8 @@ try {
     const all = [maya, daniel, rosa].flatMap((p) => p.problems).filter((p) => !/status of (403|409)/.test(p));
     must(!all.length, [...new Set(all)].join(" | "));
   });
+} catch (e) {
+  await t.check("Sign-in and the way between the checks", () => { throw e; });
 } finally {
   await browser.close();
 }

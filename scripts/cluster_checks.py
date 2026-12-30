@@ -5,6 +5,7 @@
 """
 
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -21,6 +22,9 @@ def expect(name: str, good: bool, detail: object = "") -> None:
     global failed
     failed += not good
     print(f"{'pass' if good else 'FAIL'}  {name}{f': {detail}' if detail != '' else ''}", flush=True)
+    if not good and os.environ.get("GITHUB_ACTIONS"):
+        text = str(detail).replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+        print(f"::error title={name.replace(':', ' ').replace(',', ' ')}::{text or 'failed'}", flush=True)
 
 
 def iam(*args: str, check: bool = True, text: str | None = None) -> str:
