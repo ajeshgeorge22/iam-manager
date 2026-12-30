@@ -19,7 +19,7 @@ The [Helm chart](../../infra/helm/iam-architect) was installed on a two-node Kub
 
 ## 2. Identity provider
 
-[main.tf](../../infra/terraform/main.tf) sets up an existing Keycloak: the realm, five roles, the web client, and the client that only checks whether an agent's owner still has an account. It passes validation but was never applied. The test cluster imports the [realm file](../../infra/keycloak/northstar-realm.json) instead.
+[main.tf](../../infra/terraform/main.tf) sets up an existing Keycloak: the realm, five roles, the web client, and the client that only checks whether an agent's owner still has an account. It was applied to an empty Keycloak 26.8 over HTTPS. A second run changed nothing, and the checking client could read people but not change them. The test cluster imports the [realm file](../../infra/keycloak/northstar-realm.json) instead.
 
 People and roles come from your directory. Each access token needs the audience `iam-architect-api`, the roles, and a claim `org` with a name from `organizations`. Require passkeys for security reviewers and release managers, because these two release policies.
 

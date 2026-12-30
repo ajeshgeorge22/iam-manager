@@ -20,7 +20,7 @@ What this project does not do, or does only in a simplified way. Read this befor
 - The audit trail is anchored once an hour. A database administrator could still change records of the last hour unnoticed. The anchors only help if the logs are sent to a store that this person cannot change.
 - The signing key is a file from a Kubernetes Secret, not in an HSM.
 - When an agent's owner leaves, the agent is suspended by a job that runs every 15 minutes, not at once. Agents without a named owner account are reported but not suspended.
-- The Terraform configuration passed validation but was never applied. The CI and release workflows passed a syntax check but have never run on GitHub.
+- The Terraform configuration was applied to an empty test Keycloak only, and uses one resource type that its provider will replace. The CI and release workflows passed a syntax check but have never run on GitHub.
 - The scan of the container images lists weaknesses in Debian packages for which no fix exists yet. See [Test results](security/security-test-results.md#scans).
 
 ## Platform

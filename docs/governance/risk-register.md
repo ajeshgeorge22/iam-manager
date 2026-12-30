@@ -15,4 +15,4 @@ Open risks of IAM Architect AI itself, as of December 2026. Risks of a customer 
 | R7 | Confidential designs reach a model provider | Medium | High | Off by default, known secret patterns removed | Privacy review of the provider | Data protection |
 | R8 | The signing key is lost or copied | Low | High | Only the promotion service can read it | HSM or key service | Platform operations |
 | R9 | An agent keeps running after its owner has left | Medium | Medium | Suspended within 15 minutes if the registry names the owner's account | Name an account for every agent | Identity governance |
-| R10 | Chart, Terraform and CI fail on first real use | Medium | Low | Chart tested on a local cluster. Terraform and CI passed validators only. | Trial installation in your environment | Platform operations |
+| R10 | Chart, Terraform and CI fail on first real use | Medium | Low | Chart tested on a local cluster, Terraform on an empty Keycloak. CI passed a syntax check only. | Trial installation in your environment | Platform operations |

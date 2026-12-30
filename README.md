@@ -108,7 +108,8 @@ Diagrams: [context](docs/architecture/system-context.md) · [containers](docs/ar
 - Tenants are separated by policy and by row-level security in the database.
 - Only the promotion service can sign a policy, after reading approvals, hashes and expiry again.
 - The browser never receives a token.
-- Audit records form a hash chain without gaps in the numbering.
+- Audit records form a hash chain without gaps in the numbering. Its end is signed every hour and kept outside the database.
+- On Kubernetes, services talk over TLS, generated code runs on gVisor, and unsafe settings are refused at start.
 
 Details: [controls](docs/security/security-controls.md) · [trust boundaries](docs/security/trust-boundaries.md) · [threat model](docs/security/threat-model.md) · [standards mapping](docs/security/standards-mapping.md)
 
@@ -118,13 +119,14 @@ Measured on one laptop on 30 December 2026. Full list and method: [Test results]
 
 | Check | Result |
 |---|---|
-| Backend, identity, isolation, workflow and lab tests | 76 of 76 |
+| Backend, identity, isolation, operations, workflow and lab tests | 114 of 114 |
 | OPA policy tests | 53 of 53 |
 | Failure drills: worker killed, OPA off, changed policy, expired approval, changed audit record | 7 of 7 |
 | Browser journey, passkeys, accessibility rules on 12 pages | 56 of 56 |
+| Production chart on two Kubernetes nodes: network, sandbox escape, lost machine, restore | 30 of 30 |
 | Evaluation, one case for each use case | 8 of 8 |
-| Read response time, 8 callers, 95th percentile | 93 to 181 ms |
-| Authorization decision, 95th percentile | 13 ms with 4 callers, about 50 ms while several workflows run |
+| Read response time, 8 callers, 95th percentile | 80 to 206 ms |
+| Authorization decision, 95th percentile | 7 to 13 ms with 4 callers, about 50 ms while several workflows run |
 
 The evaluation shows that the workflow and its controls work. It says nothing about the quality of a live model.
 
@@ -143,13 +145,13 @@ Every endpoint is under `/api/v1` and needs a token. The description is in [open
 
 ## Operate and govern
 
-[Installation](docs/operations/installation.md) · [Deployment](docs/operations/deployment.md) · [Troubleshooting](docs/operations/troubleshooting.md) · [Backup](docs/operations/backup-recovery.md) · [Approval workflow](docs/governance/approval-workflow.md) · [Review process](docs/governance/architecture-review-process.md) · [Risk register](docs/governance/risk-register.md) · [Decision records](docs/adr/README.md)
+[Installation](docs/operations/installation.md) · [Deployment](docs/operations/deployment.md) · [Troubleshooting](docs/operations/troubleshooting.md) · [Runbooks](docs/operations/runbooks.md) · [Backup](docs/operations/backup-recovery.md) · [Approval workflow](docs/governance/approval-workflow.md) · [Review process](docs/governance/architecture-review-process.md) · [Risk register](docs/governance/risk-register.md) · [Decision records](docs/adr/README.md)
 
 ## Limitations and next steps
 
-The most important [limitations](docs/limitations.md): no live model was used, Vault and Keycloak run in development mode, the Helm chart and CI were validated but never run for real, and no independent security test took place.
+The most important [limitations](docs/limitations.md): no live model was used, so the quality of the advice is unknown. The production chart was tested on a cluster on one laptop, not in a cloud. CI has never run on GitHub, and no independent security test took place. The list [Before real use](docs/operations/deployment.md#7-before-real-use) names what only the adopting organisation can do.
 
-Next: connect and evaluate a live model, show delegation from a person to an agent with token exchange, stop agents automatically when their owner leaves, and use a stronger sandbox.
+Next: connect and evaluate a live model, and show delegation from a person to an agent with token exchange.
 
 ## Disclaimer
 

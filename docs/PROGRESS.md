@@ -32,13 +32,13 @@ Added after the first release. What remains for the adopting organisation is in 
 | Agents kept running after their owner left | Suspended within 15 minutes |
 | Backup described as two commands | Encrypted nightly backup, with a rehearsed restore |
 | Package versions pinned, not verified | Lock files with hashes, images pinned by digest, every image scanned |
-| Chart only validated | Installed and tested on a two-node cluster |
+| Chart and Terraform only validated | Chart installed and tested on a two-node cluster, Terraform applied to an empty Keycloak |
 
 ## Differences
 
 - No live model was used, because no API credential was available. The agents use prepared text.
 - Not built: OpenAI adapter, MCP server, Langfuse, token exchange for delegation.
-- Never run for real: Terraform for a shared environment, CI and release workflows on GitHub, any cloud.
+- Never run for real: CI and release workflows on GitHub, any cloud.
 
 ## Found and fixed while testing
 
