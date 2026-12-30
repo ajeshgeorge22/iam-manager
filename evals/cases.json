@@ -1,0 +1,13 @@
+{
+  "note": "These cases score the workflow with the scripted model. They check structure, routing and controls, not the quality of a live model.",
+  "cases": [
+    {"id": "UC1", "name": "Target-state architecture", "request": "Design a target-state IAM architecture for a global enterprise supporting employees, customers, suppliers, cloud workloads and autonomous AI agents acting on behalf of named people.", "agents": ["architecture", "authentication", "authorization", "governance", "nonhuman", "pam_pki", "modernization"]},
+    {"id": "UC2", "name": "Passwordless authentication", "request": "Design a phishing-resistant passwordless architecture for retail associates using shared devices, personal mobile devices and corporate workstations.", "agents": ["architecture", "authentication"]},
+    {"id": "UC3", "name": "Authorization", "request": "Design an authorization framework for enterprise APIs using RBAC, ABAC, least privilege and separation of duties.", "agents": ["architecture", "authorization"], "policy": "northstar-generated-v2"},
+    {"id": "UC4", "name": "Legacy modernization", "request": "Plan the migration of legacy applications that use LDAP, SAML and custom sessions to a modern hybrid identity platform.", "agents": ["architecture", "authentication", "modernization"]},
+    {"id": "UC5", "name": "AI-agent identity", "request": "Design an identity architecture for 500 autonomous AI agents accessing APIs, databases and internal services.", "agents": ["architecture", "authorization", "nonhuman"]},
+    {"id": "UC6", "name": "Governance and lifecycle", "request": "Design joiner, mover and leaver automation with SCIM provisioning, access reviews and separation of duties for store staff.", "agents": ["architecture", "authorization", "governance"]},
+    {"id": "UC7", "name": "PAM, PKI and machine trust", "request": "Design privileged access management with just-in-time elevation, break-glass accounts, certificate rotation and secret handling.", "agents": ["architecture", "nonhuman", "pam_pki"]},
+    {"id": "UC8", "name": "Architecture review", "request": "Review our login design: store associates use passwords with SMS codes as a fallback on shared devices, and administrators use the same method.", "agents": ["architecture", "authentication"], "redesign": true}
+  ]
+}

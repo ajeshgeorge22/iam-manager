@@ -1,0 +1,32 @@
+sequenceDiagram
+  autonumber
+  participant G as LangGraph worker
+  participant DB as PostgreSQL
+  participant API as API service
+  participant O as OPA
+  actor R as Reviewer
+  participant P as Promotion service
+  G->>DB: Store immutable artifact version and SHA-256
+  G->>DB: Create approval request with expiry
+  G->>G: interrupt, checkpoint saved, worker released
+  R->>API: Open review, see content and hash
+  R->>API: Approve, sending the hash that was reviewed
+  API->>O: May this person approve this artifact?
+  alt Requester or author, wrong role, wrong tenant, or OPA down
+    O-->>API: Deny
+    API-->>R: 403, attempt audited
+  else Allowed
+    API->>DB: Lock request, compare hash and expiry
+    alt Hash changed or request expired
+      API-->>R: 409, review the current version
+    else Match
+      API->>DB: Insert approval record and audit event together
+      API->>G: Resume with approval id only
+      G->>DB: Re-read approval, compare hash again
+      G->>G: Continue to implementation
+    end
+  end
+  Note over R,P: Promotion to a live system is a second, separate approval
+  R->>P: Promote approved version
+  P->>DB: Recompute hash, check approval still valid
+  P->>O: Publish signed policy bundle

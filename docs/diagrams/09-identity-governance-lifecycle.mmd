@@ -1,0 +1,19 @@
+flowchart TB
+  hr[("HR feed<br/>authoritative source")] --> ev{"Event type"}
+  ev -->|joiner| j["Create identity<br/>birthright access from role"]
+  ev -->|mover| m["Recalculate access<br/>remove old before adding new"]
+  ev -->|leaver| l["Disable, end sessions,<br/>revoke tokens and credentials"]
+  j & m --> sod{"SoD conflict?"}
+  sod -->|yes| ex["Exception review<br/>owner, reason, expiry"]
+  sod -->|no| prov["Provision by SCIM"]
+  ex -->|approved| prov
+  ex -->|declined| stop["Not granted"]
+  l --> own["Reassign or suspend<br/>AI agents this person owned"]
+  prov --> kc["Keycloak and apps"]
+  l --> kc
+  kc --> recon["Reconcile accounts with HR"]
+  recon -->|no matching person| orphan["Orphan account<br/>disable and investigate"]
+  kc --> cert["Periodic access review"]
+  cert -->|keep| kc
+  cert -->|revoke| l2["Remove entitlement"] --> kc
+  prov & own & orphan & l2 & stop --> aud[("Audit evidence")]

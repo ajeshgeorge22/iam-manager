@@ -1,0 +1,68 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: opa }
+data:
+  config.yaml: |
+    services: { promoter: { url: "http://promoter:8000" } }
+    bundles:
+      retail:
+        service: promoter
+        resource: /bundles/retail.tar.gz
+        persist: true
+        polling: { min_delay_seconds: 10, max_delay_seconds: 20 }
+        signing: { keyid: release }
+    persistence_directory: /state
+    keys:
+      release:
+        algorithm: RS256
+        key: |
+{{ required "bundlePublicKey is required, because unsigned policies must never load" .Values.bundlePublicKey | trim | indent 10 }}
+    decision_logs: { console: true }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opa
+  labels: {{- include "labels" (dict "name" "opa" "root" $) | nindent 4 }}
+spec:
+  replicas: {{ .Values.opa.replicas }}
+  selector: { matchLabels: { app.kubernetes.io/name: opa, app.kubernetes.io/instance: {{ .Release.Name }} } }
+  template:
+    metadata:
+      labels: {{- include "labels" (dict "name" "opa" "root" $) | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {{- include "podSecurity" 10001 | nindent 8 }}
+      initContainers:
+        # The platform's own rules are part of the reviewed backend image, not of a mutable ConfigMap.
+        - name: policies
+          image: "{{ .Values.images.backend.repository }}:{{ .Values.images.backend.tag }}"
+          command: ["sh", "-c", "cp /app/policies/platform/authz.rego /policies/platform.rego && cp /app/policies/design_rules/rules.rego /policies/design_rules.rego && cp /app/policies/system/authz.rego /policies/system.rego"]
+          securityContext: {{- include "containerSecurity" $ | nindent 12 }}
+          volumeMounts: [{ name: policies, mountPath: /policies }]
+      containers:
+        - name: opa
+          image: "{{ .Values.images.opa.repository }}:{{ .Values.images.opa.tag }}"
+          args: ["run", "--server", "--addr=0.0.0.0:8181", "--log-level=error", "--authorization=basic", "--config-file=/config/config.yaml", "/policies"]
+          securityContext: {{- include "containerSecurity" $ | nindent 12 }}
+          ports: [{ name: http, containerPort: 8181 }]
+          readinessProbe: { httpGet: { path: "/health?bundles=true", port: http } }
+          livenessProbe: { httpGet: { path: /health, port: http } }
+          resources: { requests: { cpu: {{ .Values.opa.cpu }}, memory: {{ .Values.opa.memory }} }, limits: { memory: {{ .Values.opa.limit }} } }
+          volumeMounts:
+            - { name: policies, mountPath: /policies, readOnly: true }
+            - { name: config, mountPath: /config, readOnly: true }
+            - { name: state, mountPath: /state }
+      volumes:
+        - { name: policies, emptyDir: {} }
+        - { name: state, emptyDir: {} }
+        - { name: config, configMap: { name: opa } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: opa
+  labels: {{- include "labels" (dict "name" "opa" "root" $) | nindent 4 }}
+spec:
+  selector: { app.kubernetes.io/name: opa, app.kubernetes.io/instance: {{ .Release.Name }} }
+  ports: [{ name: http, port: 8181, targetPort: http }]

@@ -1,0 +1,69 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+concurrency: { group: "${{ github.workflow }}-${{ github.ref }}", cancel-in-progress: true }
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - name: Secrets
+        run: docker run --rm -v "$PWD:/w:ro" zricethezav/gitleaks:v8.28.0 git /w --config /w/.gitleaks.toml --no-banner --redact
+      - name: Policy tests
+        run: |
+          opa() { docker run --rm -v "$PWD/policies:/p:ro" openpolicyagent/opa:1.23.2-static "$@"; }
+          opa check --strict /p/platform /p/design_rules /p/system
+          opa test /p/platform
+          opa test /p/design_rules
+          opa test /p/retail /p/invariants
+      - name: Backend lint, types and dependencies
+        run: |
+          pip install -q ruff bandit pip-audit
+          ruff check --config backend/pyproject.toml backend/src backend/tests backend/migrations
+          ruff check lab scripts
+          bandit -q -r backend/src lab/src sandbox -ll -s B108
+          pip-audit -r lab/requirements.txt
+      - name: Frontend
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund && npx tsc --noEmit && npx eslint src --quiet && npx vitest run && npm audit --omit=dev --audit-level=high
+      - name: Diagrams match the documents
+        run: python scripts/sync_diagrams.py --check
+      - name: Helm and Terraform
+        run: |
+          docker run --rm -v "$PWD/infra/helm:/w:ro" alpine/helm:3.19.0 template demo /w/iam-architect --set bundlePublicKey=x | docker run --rm -i ghcr.io/yannh/kubeconform:v0.7.0 -strict -summary -
+          docker run --rm -v "$PWD/infra/terraform:/w" -w /w --entrypoint sh hashicorp/terraform:1.15.0 -c 'terraform fmt -check && terraform init -backend=false -input=false && terraform validate'
+
+  platform:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Start the platform with the identity lab
+        run: python scripts/dev.py up --lab
+      - name: Unit and integration tests
+        run: python scripts/dev.py test
+      - name: Types
+        run: docker compose --profile test run --rm --no-deps tests mypy --cache-dir=/dev/null src
+      - name: Failure drills
+        run: python scripts/drills.py
+      - name: Browser tests
+        working-directory: e2e
+        run: npm ci --no-audit --no-fund && npm run passkey && npm test
+      - name: Logs
+        if: failure()
+        run: docker compose --profile lab logs --tail=80

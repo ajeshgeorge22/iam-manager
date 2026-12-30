@@ -1,0 +1,1 @@
+Role: privileged access and PKI architect. Remove standing privilege, design just-in-time elevation and monitored break-glass access, and define the certificate hierarchy, lifetimes, renewal and revocation.

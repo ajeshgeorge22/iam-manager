@@ -1,0 +1,208 @@
+{
+  "tests": [
+    {
+      "failed": 0,
+      "output": "",
+      "passed": 25,
+      "status": "passed",
+      "details": [
+        {
+          "name": "test_inv01_empty_input_is_denied",
+          "passed": true
+        },
+        {
+          "name": "test_inv02_malformed_input_is_denied",
+          "passed": true
+        },
+        {
+          "name": "test_inv03_no_role_gets_nothing",
+          "passed": true
+        },
+        {
+          "name": "test_inv04_unknown_action_is_denied",
+          "passed": true
+        },
+        {
+          "name": "test_inv05_other_tenant_is_denied",
+          "passed": true
+        },
+        {
+          "name": "test_inv06_associate_cannot_read_other_store",
+          "passed": true
+        },
+        {
+          "name": "test_inv07_manager_cannot_cross_region",
+          "passed": true
+        },
+        {
+          "name": "test_inv08_supplier_cannot_read_other_supplier",
+          "passed": true
+        },
+        {
+          "name": "test_inv09_associate_cannot_adjust_stock",
+          "passed": true
+        },
+        {
+          "name": "test_inv10_admin_needs_aal3",
+          "passed": true
+        },
+        {
+          "name": "test_inv11_admin_needs_change_ticket",
+          "passed": true
+        },
+        {
+          "name": "test_inv12_creator_cannot_approve_order",
+          "passed": true
+        },
+        {
+          "name": "test_inv13_conflicting_roles_are_denied",
+          "passed": true
+        },
+        {
+          "name": "test_inv14_agent_cannot_exceed_actions",
+          "passed": true
+        },
+        {
+          "name": "test_inv15_agent_cannot_exceed_stores",
+          "passed": true
+        },
+        {
+          "name": "test_inv16_revoked_agent_gets_nothing",
+          "passed": true
+        },
+        {
+          "name": "test_inv17_expired_agent_gets_nothing",
+          "passed": true
+        },
+        {
+          "name": "test_inv18_unregistered_agent_gets_nothing",
+          "passed": true
+        },
+        {
+          "name": "test_inv19_agent_cannot_borrow_registration",
+          "passed": true
+        },
+        {
+          "name": "test_inv20_agent_cannot_use_human_roles",
+          "passed": true
+        },
+        {
+          "name": "test_inv21_associate_reads_own_store",
+          "passed": true
+        },
+        {
+          "name": "test_inv22_manager_reads_own_region",
+          "passed": true
+        },
+        {
+          "name": "test_inv23_supplier_reads_own_order",
+          "passed": true
+        },
+        {
+          "name": "test_inv24_agent_works_inside_scope",
+          "passed": true
+        },
+        {
+          "name": "test_inv25_admin_with_all_conditions",
+          "passed": true
+        }
+      ],
+      "template": "policy"
+    },
+    {
+      "failed": 0,
+      "output": "",
+      "passed": 8,
+      "status": "passed",
+      "details": [
+        {
+          "name": "test_main.py::test_allowed",
+          "passed": true
+        },
+        {
+          "name": "test_main.py::test_policy_denies",
+          "passed": true
+        },
+        {
+          "name": "test_main.py::test_policy_unreachable_is_denied",
+          "passed": true
+        },
+        {
+          "name": "test_main.py::test_missing_token",
+          "passed": true
+        },
+        {
+          "name": "test_main.py::test_bad_claims[bad0]",
+          "passed": true
+        },
+        {
+          "name": "test_main.py::test_bad_claims[bad1]",
+          "passed": true
+        },
+        {
+          "name": "test_main.py::test_bad_claims[bad2]",
+          "passed": true
+        },
+        {
+          "name": "test_main.py::test_wrong_signature",
+          "passed": true
+        }
+      ],
+      "template": "python"
+    },
+    {
+      "failed": 0,
+      "output": "",
+      "passed": 3,
+      "status": "passed",
+      "details": [
+        {
+          "name": "format",
+          "passed": true
+        },
+        {
+          "name": "init without network",
+          "passed": true
+        },
+        {
+          "name": "validate",
+          "passed": true
+        }
+      ],
+      "template": "terraform"
+    },
+    {
+      "failed": 0,
+      "output": "",
+      "passed": 1,
+      "status": "passed",
+      "details": [],
+      "template": "approved policy is unchanged"
+    }
+  ],
+  "advice": {
+    "sha256": "347ba405d04312fdc6669fef35199305709c64e9e0496488399ae6a00e28f2c2",
+    "version": 1,
+    "version_id": "01a2c6f8-9714-74fb-bc2b-04662c123b01",
+    "artifact_id": "01a2c6f8-970f-7503-844a-c9c60a14a40d"
+  },
+  "design_package": {
+    "sha256": "8f8f4dc3c7d7a5d77b60876f96dd58f3e1264fb566232df0e02676e5324b06cd",
+    "version": 2,
+    "version_id": "01a2c6f8-76cb-746e-b8d0-f2c48f563008",
+    "artifact_id": "01a2c6f8-66de-766e-88b6-ca8eb7f8195c"
+  },
+  "implementation": {
+    "sha256": "901bc8d54bf1f828f0351084b2aedc348e667dc74d878ffe9ecd22d128cfb41a",
+    "version": 1,
+    "version_id": "01a2c6f8-85b9-757b-95a4-42ee77908c87",
+    "artifact_id": "01a2c6f8-85b7-70fd-8ccb-a098ae4553e7"
+  },
+  "approval_record": "01a2c6f8-7f1c-72e7-9ee1-30a02a1a3d62",
+  "security_assessment": {
+    "sha256": "3a8e7646f1736d5a4ea51c022b885fa864d543f6ec6e650e067c1dccf627d9d7",
+    "version": 1,
+    "version_id": "01a2c6f8-6ca4-748a-a857-d6ea04c659d8",
+    "artifact_id": "01a2c6f8-6ca1-70b2-9133-6b5b92636305"
+  }
+}

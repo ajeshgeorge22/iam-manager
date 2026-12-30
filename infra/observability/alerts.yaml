@@ -1,0 +1,22 @@
+groups:
+  - name: iam-architect
+    rules:
+      - alert: ServiceDown
+        expr: up == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.job }} does not answer", runbook: "docs/operations/troubleshooting.md" }
+      - alert: AuthorizationRefusalsHigh
+        expr: sum(rate(iam_authorization_decisions_total{result="deny"}[5m])) > 1
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "More than one refused action per second for five minutes" }
+      - alert: AuthorizationSlow
+        expr: histogram_quantile(0.95, sum by (le) (rate(iam_opa_decision_seconds_bucket[5m]))) > 0.05
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "OPA decisions are slower than 50 ms at the 95th percentile" }
+      - alert: WorkflowsNeedAttention
+        expr: increase(iam_workflows_total{outcome="needs_attention"}[30m]) > 0
+        labels: { severity: warning }
+        annotations: { summary: "A workflow stopped and needs a person" }

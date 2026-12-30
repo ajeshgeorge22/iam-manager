@@ -1,0 +1,1274 @@
+{
+  "title": "Enterprise-wide identity architecture for Northstar Retail Group",
+  "designs": {
+    "pam_pki": {
+      "jit": {
+        "approver": "System owner; a second person for production",
+        "conditions": [
+          "AAL3 sign-in",
+          "Managed device",
+          "Open change ticket"
+        ],
+        "max_minutes": 60
+      },
+      "risks": [
+        {
+          "title": "Break-glass accounts are used for convenience",
+          "impact": "high",
+          "likelihood": "medium",
+          "mitigation": "Alert on every use and review within a day"
+        }
+      ],
+      "secrets": [
+        "Prefer workload identity to stored secrets",
+        "Issue database credentials on demand with a one-hour life",
+        "Rotate anything that must be stored and alert on its use"
+      ],
+      "summary": "No standing administrator access. Elevation is approved, time-limited and recorded. Workload certificates live for hours and renew themselves.",
+      "diagrams": [
+        {
+          "name": "elevation",
+          "title": "Just-in-time elevation",
+          "mermaid": "flowchart LR\n  a[\"Administrator\"] -->|AAL3 and ticket| r[\"Elevation request\"] --> o{\"Owner approves?\"}\n  o -->|yes| j[\"Access for 60 minutes\"] --> e[\"Automatic removal\"]\n  o -->|no| x[\"Denied\"]\n  j --> l[(\"Session record\")]"
+        }
+      ],
+      "decisions": [],
+      "assumptions": [
+        "A hardware security module or cloud key service is available for the issuing authority"
+      ],
+      "break_glass": {
+        "storage": "Hardware keys in two separate safes",
+        "accounts": 2,
+        "alerting": true,
+        "review_hours": 24
+      },
+      "certificates": [
+        {
+          "kind": "root",
+          "name": "Offline root",
+          "renewal": "Key ceremony with two custodians",
+          "ttl_hours": 87600
+        },
+        {
+          "kind": "issuing",
+          "name": "Issuing authority",
+          "renewal": "Planned overlap of 90 days",
+          "ttl_hours": 8760
+        },
+        {
+          "kind": "workload",
+          "name": "Workload identity",
+          "renewal": "Automatic at half of its lifetime",
+          "ttl_hours": 1
+        },
+        {
+          "kind": "server",
+          "name": "Internal server",
+          "renewal": "Automatic at two thirds of its lifetime",
+          "ttl_hours": 720
+        }
+      ],
+      "open_questions": [],
+      "recommendations": [
+        {
+          "key": "PAM-1",
+          "evidence": [
+            {
+              "kind": "source",
+              "note": "",
+              "section": "Privileged access and break-glass",
+              "source_id": "NORTHSTAR-REF"
+            }
+          ],
+          "rationale": "A stolen administrator session is then worth little.",
+          "statement": "Replace standing administrator accounts with approved elevation of 60 minutes or less.",
+          "confidence": "high",
+          "requirement_keys": [
+            "BR-03",
+            "BR-04"
+          ]
+        },
+        {
+          "key": "PAM-2",
+          "evidence": [
+            {
+              "kind": "source",
+              "note": "",
+              "section": "Short lifetimes and rotation",
+              "source_id": "SPIFFE"
+            }
+          ],
+          "rationale": "Short lifetimes reduce dependence on revocation, which often fails quietly.",
+          "statement": "Issue workload certificates that last one hour and renew automatically.",
+          "confidence": "high",
+          "requirement_keys": [
+            "TR-03"
+          ]
+        },
+        {
+          "key": "PAM-3",
+          "evidence": [
+            {
+              "kind": "source",
+              "note": "",
+              "section": "Privileged access and break-glass",
+              "source_id": "NORTHSTAR-REF"
+            }
+          ],
+          "rationale": "They are needed when the identity provider itself is down.",
+          "statement": "Keep two monitored break-glass accounts outside normal sign-in.",
+          "confidence": "medium",
+          "requirement_keys": [
+            "BR-04"
+          ]
+        }
+      ],
+      "standing_privilege": false
+    },
+    "nonhuman": {
+      "risks": [
+        {
+          "title": "An agent is tricked into misusing access it legitimately has",
+          "impact": "high",
+          "likelihood": "high",
+          "mitigation": "Narrow scope, approval for high-impact actions, anomaly alerts"
+        }
+      ],
+      "summary": "Each of the agents get individual, attested identities with a named owner, narrow scope and expiry. None share an identity, and one switch stops any of them.",
+      "diagrams": [
+        {
+          "name": "agent-access",
+          "title": "How an agent gets access",
+          "mermaid": "flowchart LR\n  a[\"AI agent\"] -->|attestation| s[\"Workload identity issuer\"]\n  a -->|JWT-SVID| i[\"Identity provider\"]\n  i -->|short-lived token| a\n  a --> api[\"API\"] --> p{{\"Policy decision point\"}}\n  p --> r[(\"Agent registry\")]"
+        }
+      ],
+      "decisions": [
+        {
+          "key": "access_token_minutes",
+          "value": "5",
+          "reason": "Limits the use of a stolen agent token."
+        }
+      ],
+      "assumptions": [
+        "Agents run in containers that can be attested"
+      ],
+      "kill_switch": [
+        "Setting the registry status to revoked denies the next request",
+        "Deleting the workload entry stops new credentials",
+        "Existing tokens expire within five minutes",
+        "An owner leaving suspends the agent"
+      ],
+      "audit_fields": [
+        "agent identity",
+        "person represented",
+        "action and resource",
+        "policy version",
+        "decision and reason",
+        "trace id"
+      ],
+      "agent_classes": [
+        {
+          "name": "Stock replenishment agent",
+          "allowed": [
+            "inventory.read for assigned stores"
+          ],
+          "purpose": "Reads stock and proposes orders",
+          "credential": "Attested SVID exchanged for a short-lived access token",
+          "delegation": "Token names the person and the agent",
+          "owner_role": "Regional inventory lead",
+          "shared_identity": false,
+          "identity_pattern": "spiffe://northstar.example/agent/<name>",
+          "credential_ttl_minutes": 5
+        },
+        {
+          "name": "Customer support assistant",
+          "allowed": [
+            "order.read for that customer"
+          ],
+          "purpose": "Answers order questions",
+          "credential": "Attested SVID exchanged for a short-lived access token",
+          "delegation": "Acts only for the signed-in customer",
+          "owner_role": "Customer service lead",
+          "shared_identity": false,
+          "identity_pattern": "spiffe://northstar.example/agent/<name>",
+          "credential_ttl_minutes": 5
+        },
+        {
+          "name": "Internal service",
+          "allowed": [
+            "Named routes only"
+          ],
+          "purpose": "Calls other services",
+          "credential": "X.509 SVID for mutual TLS",
+          "delegation": "None",
+          "owner_role": "Service team lead",
+          "shared_identity": false,
+          "identity_pattern": "spiffe://northstar.example/service/<name>",
+          "credential_ttl_minutes": 60
+        }
+      ],
+      "open_questions": [
+        "Which agents may act with no person present?"
+      ],
+      "token_exchange": [
+        "The agent proves its identity with an attested JWT-SVID",
+        "The identity provider issues a token for one audience and scope",
+        "For delegated work the token names the person as subject and the agent as actor"
+      ],
+      "recommendations": [
+        {
+          "key": "NHI-1",
+          "evidence": [
+            {
+              "kind": "source",
+              "note": "",
+              "section": "Workload identity",
+              "source_id": "SPIFFE"
+            }
+          ],
+          "rationale": "A shared identity makes it impossible to limit, trace or stop one agent.",
+          "statement": "Give every agent its own attested workload identity and forbid shared service accounts.",
+          "confidence": "high",
+          "requirement_keys": [
+            "TR-02",
+            "TR-03"
+          ]
+        },
+        {
+          "key": "NHI-2",
+          "evidence": [
+            {
+              "kind": "source",
+              "note": "",
+              "section": "Identity and privilege abuse",
+              "source_id": "OWASP-ASI"
+            }
+          ],
+          "rationale": "Revocation then takes effect on the next request instead of at token expiry.",
+          "statement": "Check the agent registry on every decision, not only when a token is issued.",
+          "confidence": "high",
+          "requirement_keys": [
+            "TR-02"
+          ]
+        },
+        {
+          "key": "NHI-3",
+          "evidence": [
+            {
+              "kind": "source",
+              "note": "",
+              "section": "Delegation and impersonation",
+              "source_id": "RFC-8693"
+            }
+          ],
+          "rationale": "Impersonation hides who acted.",
+          "statement": "Use token exchange so that delegated work names both the person and the agent.",
+          "confidence": "high",
+          "requirement_keys": [
+            "BR-01",
+            "BR-03",
+            "BR-06",
+            "TR-01",
+            "TR-02",
+            "TR-03"
+          ]
+        }
+      ]
+    },
+    "governance": {
+      "risks": [
+        {
+          "title": "Late HR data leaves a former associate with access",
+          "impact": "high",
+          "likelihood": "medium",
+          "mitigation": "Urgent leaver route for managers, plus daily reconciliation"
+        }
+      ],
+      "reviews": [
+        {
+          "scope": "Privileged access",
+          "reviewer": "Security",
+          "frequency": "Every month"
+        },
+        {
+          "scope": "Store manager access",
+          "reviewer": "Regional director",
+          "frequency": "Every quarter"
+        },
+        {
+          "scope": "AI agent permissions",
+          "reviewer": "Agent owner and security",
+          "frequency": "Every quarter"
+        }
+      ],
+      "summary": "Access follows employment. HR events drive provisioning by SCIM, movers lose old access first, and leavers lose everything within 15 minutes.",
+      "diagrams": [
+        {
+          "name": "lifecycle",
+          "title": "Identity lifecycle",
+          "mermaid": "flowchart LR\n  hr[(\"HR events\")] --> j[\"Joiner\"] & m[\"Mover\"] & l[\"Leaver\"]\n  j & m --> s{\"SoD check\"} --> p[\"Provision by SCIM\"]\n  l --> d[\"Disable, end sessions, reassign agents\"]\n  p & d --> a[(\"Evidence\")]"
+        }
+      ],
+      "decisions": [],
+      "lifecycle": [
+        {
+          "event": "joiner",
+          "steps": [
+            "Create the identity",
+            "Grant birthright access from job and store",
+            "Issue the badge with a witness"
+          ],
+          "trigger": "HR start date",
+          "target_minutes": 60
+        },
+        {
+          "event": "mover",
+          "steps": [
+            "Remove access tied to the old job",
+            "Check separation of duties",
+            "Grant access for the new job"
+          ],
+          "trigger": "Job, store or region change",
+          "target_minutes": 60
+        },
+        {
+          "event": "leaver",
+          "steps": [
+            "Disable the account",
+            "End sessions and revoke credentials",
+            "Reassign or suspend AI agents the person owned",
+            "Record the evidence"
+          ],
+          "trigger": "HR end date or urgent notice",
+          "target_minutes": 15
+        }
+      ],
+      "sod_rules": [
+        {
+          "name": "Order creation and approval",
+          "exception": "None",
+          "conflicting": [
+            "order.create",
+            "order.approve"
+          ]
+        },
+        {
+          "name": "User administration and audit",
+          "exception": "Time-limited, approved by security",
+          "conflicting": [
+            "account administration",
+            "audit review"
+          ]
+        }
+      ],
+      "assumptions": [
+        "HR can send events within minutes"
+      ],
+      "scim_mappings": [
+        {
+          "source": "employee.id",
+          "target": "externalId"
+        },
+        {
+          "source": "employee.job_code",
+          "target": "groups"
+        },
+        {
+          "source": "employee.store",
+          "target": "store attribute"
+        }
+      ],
+      "open_questions": [
+        "Who sponsors supplier staff when a buyer leaves?"
+      ],
+      "orphan_handling": [
+        "Compare application accounts with HR every day",
+        "Disable accounts with no matching person",
+        "Investigate before deletion"
+      ],
+      "recommendations": [
+        {
+          "key": "GOV-1",
+          "evidence": [
+            {
+              "kind": "source",
+              "note": "",
+              "section": "Joiner, mover and leaver",
+              "source_id": "SCIM"
+            }
+          ],
+          "rationale": "Manual tickets leave access in place after people move or leave.",
+          "statement": "Let HR events create, change and remove access automatically through SCIM.",
+          "confidence": "high",
+          "requirement_keys": [
+            "BR-03"
+          ]
+        },
+        {
+          "key": "GOV-2",
+          "evidence": [
+            {
+              "kind": "source",
+              "note": "",
+              "section": "Joiner, mover and leaver rules",
+              "source_id": "NORTHSTAR-REF"
+            }
+          ],
+          "rationale": "Adding first creates a window in which conflicting duties are held together.",
+          "statement": "Remove old access before granting new access when someone moves.",
+          "confidence": "high",
+          "requirement_keys": [
+            "BR-03"
+          ]
+        },
+        {
+          "key": "GOV-3",
+          "evidence": [
+            {
+              "kind": "source",
+              "note": "",
+              "section": "Identity management and access control",
+              "source_id": "NIST-CSF-2"
+            }
+          ],
+          "rationale": "Reviewing everything at once leads to approval without reading.",
+          "statement": "Review high-risk access more often than ordinary access.",
+          "confidence": "medium",
+          "requirement_keys": [
+            "BR-03",
+            "BR-04"
+          ]
+        }
+      ],
+      "leaver_sla_minutes": 15,
+      "authoritative_sources": [
+        "HR system for associates",
+        "Supplier management for partner staff",
+        "Agent registry for AI agents"
+      ]
+    },
+    "architecture": {
+      "risks": [
+        {
+          "title": "The identity provider becomes a single point of failure",
+          "impact": "high",
+          "likelihood": "low",
+          "mitigation": "Run it in two regions, test failover, keep break-glass accounts"
+        }
+      ],
+      "domains": [
+        {
+          "name": "Workforce",
+          "assurance": "AAL2, AAL3 for administrators",
+          "directory": "Cloud directory fed by HR",
+          "population": "50,000 associates across 2,000 locations",
+          "identity_provider": "Workforce identity provider"
+        },
+        {
+          "name": "Customers",
+          "assurance": "AAL1 to browse, AAL2 to pay or change details",
+          "directory": "Separate customer directory",
+          "population": "Online and in-store customers",
+          "identity_provider": "Customer identity provider"
+        },
+        {
+          "name": "Suppliers and partners",
+          "assurance": "Set in the federation agreement",
+          "directory": "Sponsored guest records",
+          "population": "10,000 organisations",
+          "identity_provider": "Their own provider through a federation broker"
+        },
+        {
+          "name": "Workloads and AI agents",
+          "assurance": "Attested, short-lived credentials",
+          "directory": "Agent registry with a named owner",
+          "population": "All software identities",
+          "identity_provider": "SPIFFE workload identity issuer"
+        }
+      ],
+      "roadmap": [
+        {
+          "name": "Foundation",
+          "outcomes": [
+            "Authoritative source agreed",
+            "Workforce provider live",
+            "Decision logging on"
+          ],
+          "quarters": 2,
+          "depends_on": [],
+          "start_quarter": 1
+        },
+        {
+          "name": "Passwordless workforce",
+          "outcomes": [
+            "Administrators first, then stores",
+            "Passwords removed from primary sign-in"
+          ],
+          "quarters": 3,
+          "depends_on": [
+            "Foundation"
+          ],
+          "start_quarter": 2
+        },
+        {
+          "name": "Central authorization",
+          "outcomes": [
+            "Priority APIs use the policy decision point"
+          ],
+          "quarters": 4,
+          "depends_on": [
+            "Foundation"
+          ],
+          "start_quarter": 3
+        },
+        {
+          "name": "Workload and agent identity",
+          "outcomes": [
+            "Agent registry",
+            "Stored service credentials retired"
+          ],
+          "quarters": 4,
+          "depends_on": [
+            "Central authorization"
+          ],
+          "start_quarter": 4
+        },
+        {
+          "name": "Legacy retirement",
+          "outcomes": [
+            "LDAP and custom sessions switched off"
+          ],
+          "quarters": 6,
+          "depends_on": [
+            "Passwordless workforce"
+          ],
+          "start_quarter": 5
+        }
+      ],
+      "summary": "One identity fabric with separate domains for workforce, customers, suppliers and partners, workloads and AI agents. Each domain signs in differently, and every request reaches the same policy decision point.",
+      "diagrams": [
+        {
+          "name": "target-state",
+          "title": "Target state",
+          "mermaid": "flowchart LR\n  d0[\"Workforce\"] --> idp0[\"Workforce identity provider\"] --> api\n  d1[\"Customers\"] --> idp1[\"Customer identity provider\"] --> api\n  d2[\"Suppliers and partners\"] --> idp2[\"Their own provider through a federation broker\"] --> api\n  d3[\"Workloads and AI agents\"] --> idp3[\"SPIFFE workload identity issuer\"] --> api\n  api[\"APIs and applications\"] --> pdp{{\"Policy decision point\"}}\n  pdp --> log[(\"Decision log\")]"
+        }
+      ],
+      "decisions": [
+        {
+          "key": "access_token_minutes",
+          "value": "10",
+          "reason": "Balances revocation speed against load on the provider."
+        }
+      ],
+      "principles": [
+        "Verify every request; network location grants nothing",
+        "One authoritative source for each identity",
+        "Short-lived, audience-bound credentials",
+        "Central policy, local enforcement",
+        "People approve security-sensitive changes"
+      ],
+      "assumptions": [
+        "HR data is accurate enough to be the workforce source",
+        "Stores keep working if the wide-area network fails for short periods"
+      ],
+      "current_state": [
+        "Several directories hold overlapping accounts (assumed)",
+        "Applications make their own access decisions (assumed)",
+        "LDAP and SAML applications remain in service"
+      ],
+      "open_questions": [
+        "Which regions have data residency rules?"
+      ],
+      "recommendations": [
+        {
+          "key": "ARC-1",
+          "evidence": [
+            {
+              "kind": "source",
+              "note": "",
+              "section": "Migration order",
+              "source_id": "NORTHSTAR-REF"
+            }
+          ],
+          "rationale": "A compromise or configuration error in one population then does not reach the others.",
+          "statement": "Keep customer, workforce, partner and workload identities in separate domains.",
+          "confidence": "high",
+          "requirement_keys": [
+            "BR-01",
+            "BR-02",
+            "BR-06",
+            "BR-07"
+          ]
+        },
+        {
+          "key": "ARC-2",
+          "evidence": [
+            {
+              "kind": "source",
+              "note": "",
+              "section": "Principles",
+              "source_id": "NIST-800-207"
+            }
+          ],
+          "rationale": "Separating decision from enforcement makes rules testable and consistent.",
+          "statement": "Send every access decision to a central policy decision point with enforcement next to each resource.",
+          "confidence": "high",
+          "requirement_keys": [
+            "BR-04",
+            "BR-06",
+            "TR-01",
+            "TR-03"
+          ]
+        },
+        {
+          "key": "ARC-3",
+          "evidence": [
+            {
+              "kind": "source",
+              "note": "",
+              "section": "Migration order",
+              "source_id": "NORTHSTAR-REF"
+            }
+          ],
+          "rationale": "A single cut-over across this many locations could not be rolled back.",
+          "statement": "Deliver in overlapping stages that each reduce risk by themselves.",
+          "confidence": "medium",
+          "requirement_keys": [
+            "BR-01",
+            "BR-05",
+            "TR-03"
+          ]
+        },
+        {
+          "key": "ARC-4",
+          "evidence": [
+            {
+              "kind": "source",
+              "note": "",
+              "section": "AI agents",
+              "source_id": "NORTHSTAR-REF"
+            }
+          ],
+          "rationale": "Central policy still works, because decisions need attributes from one region at a time.",
+          "statement": "Keep identity records and logs in the region where they were collected, and share only pseudonymous identifiers between regions.",
+          "confidence": "medium",
+          "requirement_keys": [
+            "BR-08"
+          ]
+        }
+      ],
+      "trust_boundaries": [
+        {
+          "name": "Device to identity provider",
+          "control": "Phishing-resistant authenticator and device signal",
+          "crossing": "Sign-in"
+        },
+        {
+          "name": "Application to API",
+          "control": "Issuer, audience, expiry and policy check",
+          "crossing": "Access token"
+        },
+        {
+          "name": "Partner to enterprise",
+          "control": "Signed metadata, sponsored guest record, limited scope",
+          "crossing": "Federated assertion"
+        },
+        {
+          "name": "Workload to workload",
+          "control": "Attested identity and explicit policy",
+          "crossing": "Mutual TLS or JWT-SVID"
+        }
+      ],
+      "federation_patterns": [
+        "OIDC with PKCE for new applications",
+        "SAML through the broker until retired",
+        "Inbound partner federation with just-in-time guest records"
+      ]
+    },
+    "authorization": {
+      "rego": "# Generated by the authorization agent. Tested by human-written invariants before approval.\npackage retail.authz\n\npolicy_id := \"northstar-generated-v2\"\n\ndefault decision := {\"allow\": false, \"reasons\": [\"no rule allows this\"]}\n\ndecision := {\"allow\": true, \"reasons\": []} if {\n\tgranted\n\tcount(denied) == 0\n}\n\ndecision := {\"allow\": false, \"reasons\": sort(denied)} if count(denied) > 0\n\ngranted if {\n\t\"store_associate\" in input.subject.roles\n\tinput.subject.type == \"user\"\n\tinput.action == \"inventory.read\"\n\tinput.resource.store == input.subject.store\n}\n\ngranted if {\n\t\"store_manager\" in input.subject.roles\n\tinput.subject.type == \"user\"\n\tinput.action in {\"inventory.read\", \"inventory.adjust\", \"report.read\", \"order.create\"}\n\tinput.resource.region == input.subject.region\n}\n\ngranted if {\n\t\"finance_approver\" in input.subject.roles\n\tinput.subject.type == \"user\"\n\tinput.action == \"order.approve\"\n\tinput.resource.region == input.subject.region\n}\n\ngranted if {\n\t\"supplier\" in input.subject.roles\n\tinput.subject.type == \"user\"\n\tinput.action == \"order.read\"\n\tinput.resource.supplier_id == input.subject.supplier_id\n}\n\ngranted if {\n\t\"privileged_admin\" in input.subject.roles\n\tinput.subject.type == \"user\"\n\tinput.action == \"config.change\"\n\tinput.subject.assurance == \"AAL3\"\n\tinput.context.managed_device\n\tinput.context.change_ticket != \"\"\n}\n\ngranted if {\n\tinput.subject.type == \"agent\"\n\tsome scope in input.agent.scopes\n\tinput.action in scope.actions\n\tinput.resource.type == scope.resource\n\tinput.resource.store in scope.stores\n}\n\ndenied contains \"different tenant\" if input.subject.tenant != input.resource.tenant\n\ndenied contains \"tenant missing\" if not input.subject.tenant\n\ndenied contains \"tenant missing\" if not input.resource.tenant\n\ndenied contains \"changing stock needs a managed device\" if {\n\tinput.action == \"inventory.adjust\"\n\tnot input.context.managed_device\n}\n\ndenied contains \"separation of duties: you created this order\" if {\n\tinput.action == \"order.approve\"\n\tinput.resource.created_by == input.subject.id\n}\n\ndenied contains \"separation of duties: conflicting roles\" if {\n\tinput.action in {\"order.create\", \"order.approve\"}\n\t{\"store_manager\", \"finance_approver\"} & {r | some r in input.subject.roles} == {\"store_manager\", \"finance_approver\"}\n}\n\ndenied contains \"agent is not active\" if {\n\tinput.subject.type == \"agent\"\n\tobject.get(input, [\"agent\", \"status\"], \"unknown\") != \"active\"\n}\n\ndenied contains \"agent registration expired\" if {\n\tinput.subject.type == \"agent\"\n\ttime.parse_rfc3339_ns(input.agent.expires_at) < time.now_ns()\n}\n\ndenied contains \"agent identity does not match its registration\" if {\n\tinput.subject.type == \"agent\"\n\tobject.get(input, [\"agent\", \"spiffe_id\"], \"none\") != input.subject.id\n}\n",
+      "risks": [
+        {
+          "title": "Stale attributes grant access after a transfer",
+          "impact": "high",
+          "likelihood": "medium",
+          "mitigation": "Update on the mover event and keep tokens short-lived"
+        }
+      ],
+      "roles": [
+        {
+          "name": "store_associate",
+          "description": "Works in one store",
+          "permissions": [
+            "inventory.read"
+          ]
+        },
+        {
+          "name": "store_manager",
+          "description": "Runs stores in one region",
+          "permissions": [
+            "inventory.read",
+            "inventory.adjust",
+            "report.read",
+            "order.create"
+          ]
+        },
+        {
+          "name": "finance_approver",
+          "description": "Approves orders created by others",
+          "permissions": [
+            "order.approve"
+          ]
+        },
+        {
+          "name": "supplier",
+          "description": "External company user",
+          "permissions": [
+            "order.read"
+          ]
+        },
+        {
+          "name": "privileged_admin",
+          "description": "Changes store systems under a change ticket",
+          "permissions": [
+            "config.change"
+          ]
+        }
+      ],
+      "summary": "Roles grant the action, attributes limit where it applies, and explicit denials always win. Associates see their own store, managers their region, suppliers their own orders and agents only what they were delegated.",
+      "diagrams": [
+        {
+          "name": "decision-flow",
+          "title": "Authorization decision",
+          "mermaid": "flowchart LR\n  r[\"Request\"] --> e[\"Enforcement point\"] --> p{{\"Policy decision point\"}}\n  p --> a[\"Attributes and registry\"]\n  p -->|allow| s[\"Service\"]\n  p -->|deny with reason| x[\"403\"]\n  p --> l[(\"Decision log\")]"
+        }
+      ],
+      "decisions": [],
+      "policy_id": "northstar-generated-v2",
+      "attributes": [
+        {
+          "name": "subject.store and subject.region",
+          "source": "HR through provisioning",
+          "used_for": "Limiting where a role applies"
+        },
+        {
+          "name": "subject.assurance",
+          "source": "acr claim from the identity provider",
+          "used_for": "Requiring AAL3 for administrators"
+        },
+        {
+          "name": "context.managed_device",
+          "source": "Device management",
+          "used_for": "Protecting stock and configuration changes"
+        },
+        {
+          "name": "agent.scopes and agent.status",
+          "source": "Agent registry",
+          "used_for": "Delegated limits and immediate shutdown"
+        }
+      ],
+      "assumptions": [
+        "Region and store attributes are kept current by provisioning"
+      ],
+      "change_note": "Store managers are now limited to their own region, after the cross-region invariant failed.",
+      "open_questions": [],
+      "recommendations": [
+        {
+          "key": "AZN-1",
+          "evidence": [
+            {
+              "kind": "source",
+              "note": "",
+              "section": "Combining roles and attributes",
+              "source_id": "OPA"
+            }
+          ],
+          "rationale": "Roles alone would need one role per store. Attributes alone are hard to review.",
+          "statement": "Combine roles for the action with attributes for the scope.",
+          "confidence": "high",
+          "requirement_keys": [
+            "TR-01",
+            "TR-03"
+          ]
+        },
+        {
+          "key": "AZN-2",
+          "evidence": [
+            {
+              "kind": "source",
+              "note": "",
+              "section": "Combining roles and attributes",
+              "source_id": "OPA"
+            }
+          ],
+          "rationale": "Separation of duties and revocation must hold even when another role would allow the action.",
+          "statement": "Make explicit denials win over any grant.",
+          "confidence": "high",
+          "requirement_keys": [
+            "BR-03",
+            "BR-04",
+            "TR-01"
+          ]
+        },
+        {
+          "key": "AZN-3",
+          "evidence": [
+            {
+              "kind": "source",
+              "note": "",
+              "section": "Decision model",
+              "source_id": "OPA"
+            }
+          ],
+          "rationale": "Failing open would turn an outage into an access breach.",
+          "statement": "Treat an unavailable or malformed decision as a denial.",
+          "confidence": "high",
+          "requirement_keys": [
+            "BR-04",
+            "TR-01",
+            "TR-03"
+          ]
+        }
+      ],
+      "enforcement_points": [
+        "API gateway for coarse checks",
+        "Each service for resource-level checks",
+        "Database row security as the final layer"
+      ]
+    },
+    "modernization": {
+      "risks": [
+        {
+          "title": "An unknown application still depends on LDAP",
+          "impact": "medium",
+          "likelihood": "high",
+          "mitigation": "Log every directory query for 60 days before retirement"
+        }
+      ],
+      "waves": [
+        {
+          "name": "Simple federation changes",
+          "weeks": 8,
+          "number": 1,
+          "rollback": "Switch the application back to its previous provider; both stay configured for 30 days",
+          "applications": [
+            "Finance reporting",
+            "Store scheduling",
+            "Supplier portal"
+          ],
+          "exit_criteria": [
+            "Sign-in success at or above the previous level for two weeks",
+            "No open high-risk findings"
+          ]
+        },
+        {
+          "name": "Proxy and session replacement",
+          "weeks": 12,
+          "number": 2,
+          "rollback": "Switch the application back to its previous provider; both stay configured for 30 days",
+          "applications": [
+            "Warehouse management"
+          ],
+          "exit_criteria": [
+            "Sign-in success at or above the previous level for two weeks",
+            "No open high-risk findings"
+          ]
+        },
+        {
+          "name": "Directory retirement",
+          "weeks": 16,
+          "number": 3,
+          "rollback": "Restore the read-only directory replica, kept for 90 days",
+          "applications": [
+            "Corporate LDAP directory"
+          ],
+          "exit_criteria": [
+            "Sign-in success at or above the previous level for two weeks",
+            "No open high-risk findings",
+            "No LDAP queries for 30 days"
+          ]
+        }
+      ],
+      "summary": "5 representative applications move in 3 waves ordered by dependency. Old and new sign-in run side by side, and the LDAP directory is retired last.",
+      "diagrams": [
+        {
+          "name": "waves",
+          "title": "Migration waves",
+          "mermaid": "flowchart LR\n  subgraph w0[\"Wave 1\"]\n    a00[\"Finance reporting\"]\n    a01[\"Store scheduling\"]\n    a02[\"Supplier portal\"]\n  end\n  subgraph w1[\"Wave 2\"]\n    a10[\"Warehouse management\"]\n  end\n  subgraph w2[\"Wave 3\"]\n    a20[\"Corporate LDAP directory\"]\n  end\n  w0 --> w1 --> w2"
+        }
+      ],
+      "decisions": [],
+      "assumptions": [
+        "The five applications are examples; a real inventory is needed"
+      ],
+      "coexistence": [
+        "One session across old and new applications through the broker",
+        "One-way directory synchronisation from the new source",
+        "An identity-aware proxy for applications that cannot change"
+      ],
+      "applications": [
+        {
+          "name": "Corporate LDAP directory",
+          "pattern": "Synchronise, then retire last",
+          "protocol": "LDAP",
+          "complexity": "high",
+          "depends_on": [
+            "Warehouse management",
+            "Store scheduling"
+          ],
+          "criticality": "high"
+        },
+        {
+          "name": "Supplier portal",
+          "pattern": "Move behind the federation broker, then OIDC",
+          "protocol": "SAML 2.0",
+          "complexity": "medium",
+          "depends_on": [],
+          "criticality": "high"
+        },
+        {
+          "name": "Warehouse management",
+          "pattern": "Identity-aware proxy, then OIDC at the next upgrade",
+          "protocol": "LDAP bind",
+          "complexity": "high",
+          "depends_on": [
+            "Store scheduling"
+          ],
+          "criticality": "high"
+        },
+        {
+          "name": "Store scheduling",
+          "pattern": "Replace the session layer with OIDC",
+          "protocol": "Custom sessions",
+          "complexity": "medium",
+          "depends_on": [],
+          "criticality": "medium"
+        },
+        {
+          "name": "Finance reporting",
+          "pattern": "Change configuration to the new provider",
+          "protocol": "SAML 2.0",
+          "complexity": "low",
+          "depends_on": [],
+          "criticality": "medium"
+        }
+      ],
+      "open_questions": [
+        "Which applications have no vendor support?"
+      ],
+      "decommissioning": [
+        "Watch for remaining queries",
+        "Block new connections",
+        "Archive the evidence",
+        "Remove servers and service accounts"
+      ],
+      "recommendations": [
+        {
+          "key": "MOD-1",
+          "evidence": [
+            {
+              "kind": "source",
+              "note": "",
+              "section": "Migration order",
+              "source_id": "NORTHSTAR-REF"
+            }
+          ],
+          "rationale": "Switching off LDAP earlier would break systems that still bind to it.",
+          "statement": "Move applications in dependency order and retire the directory last.",
+          "confidence": "high",
+          "requirement_keys": [
+            "BR-05",
+            "TR-03"
+          ]
+        },
+        {
+          "key": "MOD-2",
+          "evidence": [
+            {
+              "kind": "source",
+              "note": "",
+              "section": "Migration",
+              "source_id": "NIST-800-207"
+            }
+          ],
+          "rationale": "It adds modern sign-in without touching old code. It does not fix weak authorization inside the application.",
+          "statement": "Use an identity-aware proxy where an application cannot be changed.",
+          "confidence": "medium",
+          "requirement_keys": [
+            "BR-02",
+            "BR-06",
+            "TR-01",
+            "TR-03"
+          ]
+        },
+        {
+          "key": "MOD-3",
+          "evidence": [
+            {
+              "kind": "source",
+              "note": "",
+              "section": "Migration order",
+              "source_id": "NORTHSTAR-REF"
+            }
+          ],
+          "rationale": "A rollback that has not been kept ready does not work when needed.",
+          "statement": "Keep the old sign-in configured for 30 days after each move.",
+          "confidence": "medium",
+          "requirement_keys": [
+            "BR-05",
+            "TR-03"
+          ]
+        }
+      ]
+    },
+    "authentication": {
+      "risks": [
+        {
+          "title": "Recovery becomes the easiest way in",
+          "impact": "high",
+          "likelihood": "medium",
+          "mitigation": "Witnessed recovery, rate limits, alerts to the account owner"
+        },
+        {
+          "title": "Badge shared between associates",
+          "impact": "medium",
+          "likelihood": "medium",
+          "mitigation": "PIN per badge, idle limit, spot checks"
+        }
+      ],
+      "methods": [
+        {
+          "recovery": "Manager-witnessed re-enrolment with a one-time pass valid for 15 minutes",
+          "assurance": "AAL2",
+          "fallbacks": [],
+          "credential": "security_key",
+          "population": "Store associates on shared devices",
+          "how_it_works": "The associate taps a FIDO2 badge and enters a PIN. The key never leaves the badge, so nothing personal stays on the device. Removing the badge ends the session.",
+          "idle_minutes": 10,
+          "shared_device": true,
+          "session_max_minutes": 600
+        },
+        {
+          "recovery": "Second registered authenticator, then help-desk identity proofing",
+          "assurance": "AAL2",
+          "fallbacks": [
+            "second_registered_authenticator"
+          ],
+          "credential": "platform_passkey",
+          "population": "Corporate staff on managed laptops",
+          "how_it_works": "A passkey bound to the laptop is unlocked by biometric or PIN. A security key is registered as a backup on day one.",
+          "idle_minutes": 60,
+          "shared_device": false,
+          "session_max_minutes": 720
+        },
+        {
+          "recovery": "Supervised in-person re-proofing",
+          "assurance": "AAL3",
+          "fallbacks": [
+            "second_registered_authenticator"
+          ],
+          "credential": "security_key",
+          "population": "Privileged administrators",
+          "how_it_works": "A device-bound hardware key with user verification, used only from a managed device.",
+          "idle_minutes": 15,
+          "shared_device": false,
+          "session_max_minutes": 240
+        },
+        {
+          "recovery": "Verified contact, risk checks and a waiting period before sensitive actions",
+          "assurance": "AAL2",
+          "fallbacks": [],
+          "credential": "synced_passkey",
+          "population": "Customers",
+          "how_it_works": "A passkey synced by the customer's own platform, with user verification checked on every sign-in.",
+          "idle_minutes": 60,
+          "shared_device": false,
+          "session_max_minutes": 1440
+        },
+        {
+          "recovery": "Handled by the partner organisation; sponsors confirm the person",
+          "assurance": "AAL2",
+          "fallbacks": [
+            "passkey"
+          ],
+          "credential": "partner_federation",
+          "population": "Suppliers and partners",
+          "how_it_works": "Partners sign in at their own provider. Small suppliers without one use a passkey here.",
+          "idle_minutes": 30,
+          "shared_device": false,
+          "session_max_minutes": 480
+        }
+      ],
+      "summary": "Phishing-resistant sign-in for every population. On shared devices the credential travels with the person, and recovery is as strong as sign-in.",
+      "diagrams": [
+        {
+          "name": "shared-device-sign-in",
+          "title": "Sign-in on a shared device",
+          "mermaid": "sequenceDiagram\n  actor A as Associate\n  participant D as Shared device\n  participant I as Identity provider\n  participant S as Store API\n  A->>D: Tap badge\n  D->>I: Start sign-in with PKCE\n  I->>D: WebAuthn challenge\n  A->>D: Enter PIN\n  D->>I: Signed assertion\n  I->>D: Short-lived token\n  D->>S: Request with token\n  S-->>D: Stock for this store\n  A->>D: Remove badge\n  D->>I: End session"
+        }
+      ],
+      "decisions": [
+        {
+          "key": "access_token_minutes",
+          "value": "5",
+          "reason": "Short enough that ending a session takes effect quickly."
+        }
+      ],
+      "federation": [
+        {
+          "notes": "Authorization code with PKCE",
+          "party": "New web and mobile applications",
+          "protocol": "OIDC"
+        },
+        {
+          "notes": "Signed assertions through the broker, short validity, audience restriction",
+          "party": "Legacy and partner applications",
+          "protocol": "SAML 2.0"
+        }
+      ],
+      "assumptions": [
+        "Associates can carry a badge",
+        "Tills support NFC or USB readers"
+      ],
+      "lost_device": [
+        "Associate reports the loss; the manager disables the badge",
+        "All sessions and tokens for that credential end",
+        "A replacement is enrolled with a witness, and both events are audited"
+      ],
+      "oauth_flows": [
+        "authorization_code_pkce",
+        "client_credentials",
+        "token_exchange"
+      ],
+      "device_trust": [
+        "Managed devices prove enrolment with a device certificate",
+        "Shared devices run in kiosk mode and clear state between users",
+        "Personal phones never reach administrative functions"
+      ],
+      "open_questions": [
+        "How are shifts recorded, so that sessions can end with the shift?"
+      ],
+      "recommendations": [
+        {
+          "key": "AUT-1",
+          "evidence": [
+            {
+              "kind": "source",
+              "note": "",
+              "section": "Syncable authenticators",
+              "source_id": "NIST-800-63B-4"
+            }
+          ],
+          "rationale": "A shared device must not hold personal credentials, and the badge works on any till.",
+          "statement": "Give store associates a FIDO2 badge with a PIN instead of a passkey stored on the shared device.",
+          "confidence": "high",
+          "requirement_keys": [
+            "BR-01",
+            "BR-02",
+            "BR-06",
+            "BR-07"
+          ]
+        },
+        {
+          "key": "AUT-2",
+          "evidence": [
+            {
+              "kind": "source",
+              "note": "",
+              "section": "Assurance levels",
+              "source_id": "NIST-800-63B-4"
+            }
+          ],
+          "rationale": "AAL3 needs a private key that cannot be exported, which a synced passkey cannot offer.",
+          "statement": "Require device-bound keys for administrators and allow synced passkeys only up to AAL2.",
+          "confidence": "high",
+          "requirement_keys": [
+            "BR-02",
+            "BR-04"
+          ]
+        },
+        {
+          "key": "AUT-3",
+          "evidence": [
+            {
+              "kind": "assumption",
+              "note": "Common practice; no matching source was retrieved.",
+              "section": "",
+              "source_id": ""
+            }
+          ],
+          "rationale": "Those flows expose tokens or passwords and are advised against by current best practice.",
+          "statement": "Use only authorization code with PKCE for people, and remove the implicit and password flows.",
+          "confidence": "high",
+          "requirement_keys": [
+            "BR-06",
+            "TR-01",
+            "TR-03"
+          ]
+        }
+      ]
+    }
+  },
+  "request": "Design an enterprise-wide identity architecture for Northstar Retail Group. We need phishing-resistant passwordless authentication for associates, customers, suppliers and partners; fine-grained authorization across APIs and applications; centralized identity governance; privileged access management; and secure identities for autonomous AI agents that act on behalf of named people. Our existing environment includes legacy LDAP, SAML applications, cloud workloads and modern APIs. Provide a target-state architecture, security assessment, migration strategy, and working reference implementation. We have 50,000 workforce identities, 2,000 stores, 10,000 suppliers and partners, and 500 applications. Store associates share handheld devices. No SMS. Data must stay in the region where it was collected.",
+  "constraints": [
+    "Legacy applications stay in service during migration"
+  ],
+  "produced_by": {
+    "mode": "scripted",
+    "model": "scripted-expert-1"
+  },
+  "requirements": [
+    {
+      "key": "BR-01",
+      "text": "Design an enterprise-wide identity architecture for Northstar Retail Group"
+    },
+    {
+      "key": "BR-02",
+      "text": "We need phishing-resistant passwordless authentication for associates, customers, suppliers and partners"
+    },
+    {
+      "key": "BR-03",
+      "text": "centralized identity governance"
+    },
+    {
+      "key": "BR-04",
+      "text": "privileged access management"
+    },
+    {
+      "key": "BR-05",
+      "text": "Provide a target-state architecture, security assessment, migration strategy, and working reference implementation"
+    },
+    {
+      "key": "BR-06",
+      "text": "We have 50,000 workforce identities, 2,000 stores, 10,000 suppliers and partners, and 500 applications"
+    },
+    {
+      "key": "BR-07",
+      "text": "Store associates share handheld devices"
+    },
+    {
+      "key": "BR-08",
+      "text": "Data must stay in the region where it was collected"
+    },
+    {
+      "key": "TR-01",
+      "text": "fine-grained authorization across APIs and applications"
+    },
+    {
+      "key": "TR-02",
+      "text": "and secure identities for autonomous AI agents that act on behalf of named people"
+    },
+    {
+      "key": "TR-03",
+      "text": "Our existing environment includes legacy LDAP, SAML applications, cloud workloads and modern APIs"
+    }
+  ],
+  "clarifications": [],
+  "resolved_decisions": [
+    {
+      "key": "access_token_minutes",
+      "value": "5",
+      "reason": "The stricter value applies to everyone. architecture proposed 10, nonhuman proposed 5."
+    }
+  ]
+}

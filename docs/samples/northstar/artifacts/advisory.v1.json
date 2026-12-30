@@ -1,0 +1,177 @@
+{
+  "kpis": [
+    {
+      "name": "Phishing-resistant sign-ins",
+      "target": "95% of workforce",
+      "baseline": "Unknown; measure first",
+      "data_source": "Identity provider events"
+    },
+    {
+      "name": "Time to remove a leaver's access",
+      "target": "15 minutes for 99%",
+      "baseline": "Unknown; measure first",
+      "data_source": "Provisioning log"
+    },
+    {
+      "name": "Decisions made by central policy",
+      "target": "80% of priority APIs",
+      "baseline": "Assumed near zero",
+      "data_source": "OPA decision logs"
+    },
+    {
+      "name": "Standing privileged accounts",
+      "target": "Break-glass only",
+      "baseline": "Unknown; measure first",
+      "data_source": "Privileged access system"
+    },
+    {
+      "name": "Agents with an owner and expiry",
+      "target": "100%",
+      "baseline": "Unknown; measure first",
+      "data_source": "Agent registry"
+    }
+  ],
+  "risks": [],
+  "options": [
+    {
+      "note": "The vendor runs it",
+      "score": 5,
+      "option": "Managed identity service",
+      "criterion": "Operating effort"
+    },
+    {
+      "note": "Depends on the vendor's roadmap",
+      "score": 2,
+      "option": "Managed identity service",
+      "criterion": "Control and portability"
+    },
+    {
+      "note": "Varies; verify for each vendor",
+      "score": 3,
+      "option": "Managed identity service",
+      "criterion": "Workload identity support"
+    },
+    {
+      "note": "Needs a skilled team at all hours",
+      "score": 2,
+      "option": "Self-hosted open source",
+      "criterion": "Operating effort"
+    },
+    {
+      "note": "Standard protocols and full configuration",
+      "score": 5,
+      "option": "Self-hosted open source",
+      "criterion": "Control and portability"
+    },
+    {
+      "note": "Works with SPIFFE; some features are in preview",
+      "score": 4,
+      "option": "Self-hosted open source",
+      "criterion": "Workload identity support"
+    }
+  ],
+  "summary": "Decision records, neutral option scores and measures of success. The scores are illustrative and need real evaluation.",
+  "diagrams": [],
+  "decisions": [],
+  "assumptions": [],
+  "open_questions": [],
+  "recommendations": [
+    {
+      "key": "ADV-1",
+      "evidence": [
+        {
+          "kind": "source",
+          "note": "",
+          "section": "Measurement",
+          "source_id": "NIST-CSF-2"
+        }
+      ],
+      "rationale": "Most baselines are unknown, so improvement cannot yet be claimed.",
+      "statement": "Measure current values before setting contractual targets.",
+      "confidence": "high",
+      "requirement_keys": [
+        "BR-01"
+      ]
+    }
+  ],
+  "decision_records": [
+    {
+      "title": "Use FIDO2 credentials that travel with the associate",
+      "number": 1,
+      "context": "Shared tills cannot hold personal passkeys.",
+      "decision": "Issue FIDO2 badges with a PIN.",
+      "alternatives": [
+        "Passkeys on personal phones",
+        "One-time codes"
+      ],
+      "consequences": "Badge logistics become a support process."
+    },
+    {
+      "title": "Decide access centrally with OPA",
+      "number": 2,
+      "context": "Each application makes its own access decisions today.",
+      "decision": "Use one policy engine with enforcement in each service.",
+      "alternatives": [
+        "Rules inside each application",
+        "Identity provider roles only"
+      ],
+      "consequences": "OPA must run close to services and be highly available."
+    },
+    {
+      "title": "Give every AI agent an attested identity",
+      "number": 3,
+      "context": "Agents often share a service account.",
+      "decision": "Issue SPIFFE identities and keep an owner registry.",
+      "alternatives": [
+        "Shared service accounts",
+        "Long-lived API keys"
+      ],
+      "consequences": "Agents must run where they can be attested."
+    },
+    {
+      "title": "Remove standing administrator access",
+      "number": 4,
+      "context": "Permanent privilege is the most valuable target.",
+      "decision": "Use approved elevation of 60 minutes or less.",
+      "alternatives": [
+        "Permanent accounts with monitoring"
+      ],
+      "consequences": "Approvers must be reachable at all hours."
+    },
+    {
+      "title": "Retire LDAP last",
+      "number": 5,
+      "context": "Several systems still bind to the directory.",
+      "decision": "Migrate in dependency order with side-by-side sign-in.",
+      "alternatives": [
+        "Single cut-over"
+      ],
+      "consequences": "Two sign-in systems run for a time."
+    },
+    {
+      "title": "Drive access from HR events",
+      "number": 6,
+      "context": "Tickets leave access behind.",
+      "decision": "Provision and remove access by SCIM.",
+      "alternatives": [
+        "Manual tickets",
+        "Nightly batch"
+      ],
+      "consequences": "HR data quality becomes a security concern."
+    },
+    {
+      "title": "Set access token minutes to 5",
+      "number": 7,
+      "context": "Specialists proposed different values.",
+      "decision": "The stricter value applies to everyone. architecture proposed 10, nonhuman proposed 5.",
+      "alternatives": [],
+      "consequences": "Applications must refresh tokens more often."
+    }
+  ],
+  "engineering_standards": [
+    "Validate issuer, audience, expiry and signature on every call",
+    "Deny when the policy decision is unavailable",
+    "Never store a long-lived credential when a workload identity is possible",
+    "Every policy change ships with tests that must be refused"
+  ]
+}

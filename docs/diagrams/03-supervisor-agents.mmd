@@ -1,0 +1,20 @@
+flowchart TB
+  req(["Requirement"]) --> sup["IAM Supervisor<br/>classify, decompose, route, gate"]
+  subgraph design["Design specialists - run in parallel"]
+    a1["1 Enterprise IAM architecture"]
+    a2["2 Authentication and federation"]
+    a3["3 Authorization and policy"]
+    a4["4 Identity governance"]
+    a5["5 Non-human and AI-agent identity"]
+    a6["6 PAM, PKI and machine trust"]
+    a7["7 Modernization and migration"]
+  end
+  sup --> a1 & a2 & a3 & a4 & a5 & a6 & a7
+  a1 & a2 & a3 & a4 & a5 & a6 & a7 --> syn["Aggregate and synthesize"]
+  syn --> a8["8 Security and governance review"]
+  a8 --> val{{"Deterministic validators<br/>schema, design rules, opa test"}}
+  val --> hum[/"Human approval"/]
+  hum --> a9["9 Engineering and implementation"]
+  a9 --> sbx{{"Sandbox tests"}}
+  sbx --> a10["10 Advisory and standards<br/>ADRs, KPIs, roadmap"]
+  a10 --> out(["Architecture package"])

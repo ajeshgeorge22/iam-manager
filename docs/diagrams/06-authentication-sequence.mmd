@@ -1,0 +1,28 @@
+sequenceDiagram
+  autonumber
+  actor A as Store associate
+  participant D as Shared store device
+  participant W as Store app (BFF)
+  participant K as Keycloak
+  participant P as Inventory API
+  A->>D: Tap badge or security key
+  D->>W: Open app
+  W->>K: Authorization request, code + PKCE, requested acr
+  K->>D: WebAuthn challenge, user verification required
+  D->>A: Prompt for touch and PIN or biometric
+  A->>D: Verify
+  D->>K: Signed assertion bound to origin
+  K->>K: Check signature, origin, UV flag, acr policy
+  alt Assertion or acr check fails
+    K-->>D: Deny, no password fallback
+  else Verified
+    K-->>W: Authorization code
+    W->>K: Exchange code with PKCE verifier
+    K-->>W: Short-lived tokens, kept server side
+    W-->>D: HttpOnly session cookie bound to this shift
+    D->>W: View stock
+    W->>P: Access token, audience = inventory-api
+    P->>P: Validate issuer, audience, expiry, signature
+    P-->>W: Data
+  end
+  Note over D,W: Sign out on badge removal, idle limit or shift end

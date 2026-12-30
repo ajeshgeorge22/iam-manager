@@ -1,0 +1,67 @@
+[project]
+name = "iam-architect"
+version = "0.1.0"
+description = "Enterprise identity architecture workbench: agents propose, tools verify, people approve."
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi==0.170.5",
+  "uvicorn==0.58.0",
+  "pydantic==2.14.4",
+  "pydantic-settings==2.16.4",
+  "sqlalchemy[asyncio]==2.1.10",
+  "alembic==1.20.1",
+  "psycopg[binary,pool]==3.3.11",
+  "pgvector==0.5.1",
+  "redis==8.2.1",
+  "httpx==0.29.0",
+  "pyjwt[crypto]==2.15.1",
+  "structlog==26.1.0",
+  "rfc8785==0.1.4",
+  "uuid-utils==1.3.0",
+  "langgraph==1.3.6",
+  "langgraph-checkpoint-postgres==3.3.1",
+  "anthropic==2.25.0",
+  "fastembed==0.10.0",
+  "sse-starlette==5.0.0",
+  "prometheus-client==0.27.0",
+  "opentelemetry-sdk==1.46.2",
+  "opentelemetry-exporter-otlp-proto-http==1.46.2",
+]
+
+[dependency-groups]
+dev = ["pytest==9.2.0", "pytest-asyncio==1.5.0", "ruff==0.17.8", "mypy==2.5.0", "pip-audit", "bandit"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/iam_architect"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+src = ["src", "tests"]
+extend-exclude = ["migrations/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "S", "ASYNC", "RUF"]
+ignore = ["UP046", "UP047", "ASYNC240", "RUF001", "RUF012", "B008", "E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S"]
+
+[tool.mypy]
+python_version = "3.12"
+packages = ["iam_architect"]
+mypy_path = "src"
+check_untyped_defs = true
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
+markers = ["integration: needs the running stack"]

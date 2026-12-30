@@ -1,0 +1,82 @@
+{
+  "reference": "REQ-0004",
+  "title": "Enterprise-wide identity architecture for Northstar Retail Group",
+  "content_source": "scripted model",
+  "approvals": [
+    {
+      "decision": "approved",
+      "approver": "Daniel Kim",
+      "sha256": "8f8f4dc3c7d7a5d77b60876f96dd58f3e1264fb566232df0e02676e5324b06cd",
+      "comments": "Reviewed against the security baseline.",
+      "at": "2026-12-30T12:41:43.958319+00:00"
+    }
+  ],
+  "artifacts": [
+    {
+      "kind": "advisory",
+      "version": 1,
+      "sha256": "347ba405d04312fdc6669fef35199305709c64e9e0496488399ae6a00e28f2c2"
+    },
+    {
+      "kind": "architecture",
+      "version": 1,
+      "sha256": "0fd0efb2c4d4ad7a35fcc81504137a1300f65d722a965507fdb65323c1405e6d"
+    },
+    {
+      "kind": "authentication",
+      "version": 1,
+      "sha256": "eca392017d30c1c2d5b3e55400250247cb21390916c8972799a73999aca0b0d4"
+    },
+    {
+      "kind": "authorization",
+      "version": 2,
+      "sha256": "3eefd7eae8eb7a13d86fa430ba0b94cbc17c68030fc9f074abbc355bf918c577"
+    },
+    {
+      "kind": "design_package",
+      "version": 2,
+      "sha256": "8f8f4dc3c7d7a5d77b60876f96dd58f3e1264fb566232df0e02676e5324b06cd"
+    },
+    {
+      "kind": "engineering",
+      "version": 1,
+      "sha256": "901bc8d54bf1f828f0351084b2aedc348e667dc74d878ffe9ecd22d128cfb41a"
+    },
+    {
+      "kind": "governance",
+      "version": 1,
+      "sha256": "9795fa20e7eef6f2bc798b2c07091d79d2a23b6ee16b4a2812cbc7370d263dc9"
+    },
+    {
+      "kind": "modernization",
+      "version": 1,
+      "sha256": "a02f92e135bd10ef70b52e80214def079a8ec2e1accd1577bd3b7bbfda84645d"
+    },
+    {
+      "kind": "nonhuman",
+      "version": 1,
+      "sha256": "10678c02a288c7f280e1ed9d939a526fe6da02bbb0b6829d895fce59057dd2a1"
+    },
+    {
+      "kind": "pam_pki",
+      "version": 1,
+      "sha256": "5a7ef0f19bbe1307756690b201695f12822b051e497abcba29f16a1eea8c851d"
+    },
+    {
+      "kind": "policy",
+      "version": 1,
+      "sha256": "70a91e630dd132f0156e324eaf5708afb06040592d1673083ea37964a257897d"
+    },
+    {
+      "kind": "release_package",
+      "version": 1,
+      "sha256": "18e7b0b005bdfe0eef5a161944e39a08780e6722077f561323af28e95845a6c0"
+    },
+    {
+      "kind": "security",
+      "version": 1,
+      "sha256": "3a8e7646f1736d5a4ea51c022b885fa864d543f6ec6e650e067c1dccf627d9d7"
+    }
+  ],
+  "notice": "Synthetic demonstration. Not certified and not a substitute for a security assessment."
+}

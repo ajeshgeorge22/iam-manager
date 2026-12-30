@@ -1,0 +1,247 @@
+{
+  "risks": [
+    {
+      "title": "A fake sign-in page captures credentials",
+      "impact": "high",
+      "likelihood": "high",
+      "mitigation": "Origin-bound FIDO2 credentials with no phishable fallback"
+    },
+    {
+      "title": "A stolen access token is replayed",
+      "impact": "high",
+      "likelihood": "medium",
+      "mitigation": "Five-minute tokens, audience check, proof of possession for high-risk APIs"
+    },
+    {
+      "title": "Account recovery bypasses strong sign-in",
+      "impact": "high",
+      "likelihood": "medium",
+      "mitigation": "Witnessed recovery, alerts and a waiting period"
+    },
+    {
+      "title": "The policy decision point is unavailable",
+      "impact": "high",
+      "likelihood": "low",
+      "mitigation": "Local replicas; deny when no decision is available"
+    },
+    {
+      "title": "An administrator hides their actions",
+      "impact": "high",
+      "likelihood": "low",
+      "mitigation": "Append-only audit kept outside their control"
+    },
+    {
+      "title": "A document tricks an AI agent into misusing its access",
+      "impact": "high",
+      "likelihood": "high",
+      "mitigation": "Narrow tools, input marked as data, approval for high-impact actions"
+    }
+  ],
+  "summary": "No blocking problem found. The remaining findings need an owner before rollout.",
+  "threats": [
+    {
+      "key": "T-1",
+      "title": "A fake sign-in page captures credentials",
+      "impact": "high",
+      "stride": "Spoofing",
+      "boundary": "Device to identity provider",
+      "likelihood": "high",
+      "mitigation": "Origin-bound FIDO2 credentials with no phishable fallback"
+    },
+    {
+      "key": "T-2",
+      "title": "A stolen access token is replayed",
+      "impact": "high",
+      "stride": "Spoofing",
+      "boundary": "Application to API",
+      "likelihood": "medium",
+      "mitigation": "Five-minute tokens, audience check, proof of possession for high-risk APIs"
+    },
+    {
+      "key": "T-3",
+      "title": "Account recovery bypasses strong sign-in",
+      "impact": "high",
+      "stride": "Elevation of privilege",
+      "boundary": "Help desk",
+      "likelihood": "medium",
+      "mitigation": "Witnessed recovery, alerts and a waiting period"
+    },
+    {
+      "key": "T-4",
+      "title": "The policy decision point is unavailable",
+      "impact": "high",
+      "stride": "Denial of service",
+      "boundary": "Application to API",
+      "likelihood": "low",
+      "mitigation": "Local replicas; deny when no decision is available"
+    },
+    {
+      "key": "T-5",
+      "title": "An administrator hides their actions",
+      "impact": "high",
+      "stride": "Repudiation",
+      "boundary": "Administration",
+      "likelihood": "low",
+      "mitigation": "Append-only audit kept outside their control"
+    },
+    {
+      "key": "T-6",
+      "title": "A document tricks an AI agent into misusing its access",
+      "impact": "high",
+      "stride": "Tampering",
+      "boundary": "Agent to tool",
+      "likelihood": "high",
+      "mitigation": "Narrow tools, input marked as data, approval for high-impact actions"
+    },
+    {
+      "key": "T-7",
+      "title": "One workload pretends to be another",
+      "impact": "high",
+      "stride": "Spoofing",
+      "boundary": "Workload to workload",
+      "likelihood": "low",
+      "mitigation": "Attestation by the platform, not by a stored secret"
+    },
+    {
+      "key": "T-8",
+      "title": "Weak legacy sign-in is used to reach new systems",
+      "impact": "high",
+      "stride": "Elevation of privilege",
+      "boundary": "Broker",
+      "likelihood": "medium",
+      "mitigation": "Carry the original assurance level and require step-up"
+    },
+    {
+      "key": "T-9",
+      "title": "A former associate keeps access",
+      "impact": "high",
+      "stride": "Elevation of privilege",
+      "boundary": "Provisioning",
+      "likelihood": "medium",
+      "mitigation": "Leaver events within 15 minutes and daily reconciliation"
+    }
+  ],
+  "verdict": "pass with conditions",
+  "controls": [
+    {
+      "status": "designed",
+      "control": "Phishing-resistant sign-in",
+      "reference": "NIST SP 800-63B-4"
+    },
+    {
+      "status": "designed",
+      "control": "Separate decision and enforcement",
+      "reference": "NIST SP 800-207"
+    },
+    {
+      "status": "designed",
+      "control": "Authorization code with PKCE",
+      "reference": "RFC 9700"
+    },
+    {
+      "status": "designed",
+      "control": "Automated provisioning and removal",
+      "reference": "SCIM 2.0, NIST CSF 2.0 PR.AA"
+    },
+    {
+      "status": "designed",
+      "control": "Limited agent permissions",
+      "reference": "OWASP Agentic ASI03"
+    },
+    {
+      "status": "needs organisation",
+      "control": "Identity proofing",
+      "reference": "NIST SP 800-63A-4"
+    },
+    {
+      "status": "needs organisation",
+      "control": "Incident response",
+      "reference": "NIST CSF 2.0 RS"
+    }
+  ],
+  "diagrams": [],
+  "findings": [
+    {
+      "key": "F-1",
+      "title": "Recovery depends on store managers following a process",
+      "detail": "Software cannot prove that a witness was present.",
+      "source": "reviewer",
+      "blocking": false,
+      "severity": "high",
+      "affected_agent": "authentication",
+      "recommendation": "Audit a sample of recoveries every month."
+    },
+    {
+      "key": "F-2",
+      "title": "Access depends on correct store and region data",
+      "detail": "A late transfer record leaves access to the old store.",
+      "source": "reviewer",
+      "blocking": false,
+      "severity": "high",
+      "affected_agent": "authorization",
+      "recommendation": "Reconcile attributes with HR every day and alert on differences."
+    },
+    {
+      "key": "F-3",
+      "title": "Approvers must be reachable for elevation",
+      "detail": "Slow approval pushes people towards break-glass accounts.",
+      "source": "reviewer",
+      "blocking": false,
+      "severity": "medium",
+      "affected_agent": "pam_pki",
+      "recommendation": "Name deputies and measure approval time."
+    },
+    {
+      "key": "F-4",
+      "title": "Leaver events depend on timely HR data",
+      "detail": "Access stays open until HR records the end date.",
+      "source": "reviewer",
+      "blocking": false,
+      "severity": "high",
+      "affected_agent": "governance",
+      "recommendation": "Give managers an urgent leaver route."
+    },
+    {
+      "key": "F-5",
+      "title": "Prompt injection cannot be fully prevented",
+      "detail": "An agent can misuse access that it legitimately holds.",
+      "source": "reviewer",
+      "blocking": false,
+      "severity": "high",
+      "affected_agent": "nonhuman",
+      "recommendation": "Require a person for actions that spend money or change data."
+    },
+    {
+      "key": "F-6",
+      "title": "The application inventory is an example",
+      "detail": "Unknown LDAP clients may exist.",
+      "source": "reviewer",
+      "blocking": false,
+      "severity": "medium",
+      "affected_agent": "modernization",
+      "recommendation": "Log directory queries before planning retirement."
+    }
+  ],
+  "decisions": [],
+  "assumptions": [],
+  "open_questions": [],
+  "recommendations": [
+    {
+      "key": "SEC-1",
+      "evidence": [
+        {
+          "kind": "assumption",
+          "note": "Common practice; no matching source was retrieved.",
+          "section": "",
+          "source_id": ""
+        }
+      ],
+      "rationale": "They are used rarely and matter most when something has gone wrong.",
+      "statement": "Test recovery and revocation before the first pilot.",
+      "confidence": "high",
+      "requirement_keys": [
+        "BR-01"
+      ]
+    }
+  ]
+}

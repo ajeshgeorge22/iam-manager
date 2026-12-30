@@ -1,0 +1,26 @@
+flowchart TB
+  S([START]) --> classify
+  classify -->|essential input missing| wait[/"await_answers - interrupt"/]
+  wait --> clarify --> classify
+  classify -->|complete| plan["supervisor_plan"]
+  plan -->|"Send, one per selected agent"| spec["specialist<br/>in parallel"]
+  spec --> agg["aggregate"]
+  agg -->|a proposal has no source| research["research"] --> spec
+  agg -->|proposals differ| rec["reconcile"] --> agg
+  agg -->|consistent| synth["synthesize"]
+  synth --> review["security_review"]
+  review -->|blocking finding| plan
+  review -->|pass| polval{{"validate_policy<br/>deterministic"}}
+  polval -->|fail| polfix["correct_policy"]
+  polfix -->|corrected policy is reviewed again| spec
+  polval -->|pass| prep["prepare_approval"] --> gate[/"approval_gate - interrupt"/]
+  gate --> verify{{"verify_approval<br/>re-read record, compare hash"}}
+  verify -->|revise| plan
+  verify -->|stale or mismatch| prep
+  verify -->|rejected| closed["close_rejected"] --> X2([END])
+  verify -->|approved| impl["generate_implementation"]
+  impl --> sbx{{"sandbox_test"}}
+  sbx -->|fail| impl
+  sbx -->|pass| pack["package"] --> E([END])
+  classify & plan & agg & review & polval & sbx -.->|limit reached| esc["escalate<br/>stop and record"]
+  esc --> X([END - needs a person])

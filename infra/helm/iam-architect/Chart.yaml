@@ -1,0 +1,6 @@
+apiVersion: v2
+name: iam-architect
+description: IAM Architect AI. Expects PostgreSQL with pgvector, Redis, an OpenID provider and an isolated sandbox runner that you operate.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

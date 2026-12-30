@@ -1,0 +1,20 @@
+erDiagram
+  organizations ||--o{ users : has
+  users ||--o{ user_roles : holds
+  organizations ||--o{ architecture_requests : owns
+  users ||--o{ architecture_requests : submits
+  architecture_requests ||--o{ business_requirements : contains
+  architecture_requests ||--o{ technical_requirements : contains
+  architecture_requests ||--o{ agent_executions : runs
+  agent_executions ||--o{ agent_findings : produces
+  agent_executions ||--o{ tool_calls : makes
+  architecture_requests ||--o{ artifacts : produces
+  artifacts ||--|{ artifact_versions : "has immutable"
+  artifact_versions ||--o{ approval_requests : "submitted as"
+  approval_requests ||--o| approval_records : "decided by"
+  users ||--o{ approval_records : decides
+  artifact_versions ||--o{ policy_test_results : "tested by"
+  architecture_requests ||--o{ security_assessments : receives
+  security_assessments ||--o{ threat_models : includes
+  security_assessments ||--o{ risk_register : raises
+  architecture_requests ||--o{ trace_links : connects

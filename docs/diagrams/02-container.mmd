@@ -1,0 +1,41 @@
+flowchart TB
+  user(["Architect, reviewer, auditor"])
+  subgraph edge["Edge zone"]
+    web["Web app and BFF<br/>Next.js, TypeScript<br/>holds tokens server side"]
+  end
+  subgraph app["Application zone"]
+    api["API service<br/>FastAPI<br/>policy enforcement point"]
+    worker["Agent worker<br/>LangGraph supervisor and specialists"]
+    gw["Tool gateway<br/>allowlist, OPA check, audit"]
+  end
+  subgraph data["Data zone"]
+    pg[("PostgreSQL + pgvector<br/>app, checkpoints, knowledge, audit")]
+    redis[("Redis<br/>job queue, rate limits, live events")]
+  end
+  subgraph ctrl["Control zone - deterministic"]
+    kc["Keycloak"]
+    opa["OPA<br/>live policy bundle"]
+    promo["Promotion service<br/>re-checks hash and approval"]
+  end
+  subgraph sbx["Sandbox zone - no network"]
+    runner["Sandbox runner<br/>only holder of container API access"]
+    jobs["Throwaway job containers<br/>opa test, pytest, terraform validate"]
+  end
+  llm["LLM provider API"]
+  user --> web
+  web -->|"bearer token"| api
+  web -->|OIDC code + PKCE| kc
+  api --> pg
+  api --> redis
+  api -->|authorize| opa
+  redis --> worker
+  worker --> pg
+  worker -->|every tool call| gw
+  worker -->|via LLM adapter| llm
+  gw -->|authorize| opa
+  gw --> pg
+  gw -->|signed job spec| runner
+  runner --> jobs
+  api -->|approved version| promo
+  promo -->|signed bundle| opa
+  promo --> pg

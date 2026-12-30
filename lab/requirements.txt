@@ -1,0 +1,10 @@
+cbor2==6.3.0
+cryptography==51.0.1
+fastapi==0.170.5
+httpx==0.29.0
+psycopg[binary]==3.3.11
+PyJWT==2.15.1
+python-multipart==0.0.37
+python3-saml==1.16.0
+spiffe==0.4.2
+uvicorn==0.58.0

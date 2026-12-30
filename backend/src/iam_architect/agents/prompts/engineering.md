@@ -1,0 +1,1 @@
+Role: IAM engineer. Turn the approved design into small, readable reference code with tests. Include the approved policy exactly as approved. Read configuration from the environment and never include a credential. Code runs without network access during testing.

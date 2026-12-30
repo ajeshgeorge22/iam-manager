@@ -1,0 +1,185 @@
+{
+  "risks": [
+    {
+      "title": "An unknown application still depends on LDAP",
+      "impact": "medium",
+      "likelihood": "high",
+      "mitigation": "Log every directory query for 60 days before retirement"
+    }
+  ],
+  "waves": [
+    {
+      "name": "Simple federation changes",
+      "weeks": 8,
+      "number": 1,
+      "rollback": "Switch the application back to its previous provider; both stay configured for 30 days",
+      "applications": [
+        "Finance reporting",
+        "Store scheduling",
+        "Supplier portal"
+      ],
+      "exit_criteria": [
+        "Sign-in success at or above the previous level for two weeks",
+        "No open high-risk findings"
+      ]
+    },
+    {
+      "name": "Proxy and session replacement",
+      "weeks": 12,
+      "number": 2,
+      "rollback": "Switch the application back to its previous provider; both stay configured for 30 days",
+      "applications": [
+        "Warehouse management"
+      ],
+      "exit_criteria": [
+        "Sign-in success at or above the previous level for two weeks",
+        "No open high-risk findings"
+      ]
+    },
+    {
+      "name": "Directory retirement",
+      "weeks": 16,
+      "number": 3,
+      "rollback": "Restore the read-only directory replica, kept for 90 days",
+      "applications": [
+        "Corporate LDAP directory"
+      ],
+      "exit_criteria": [
+        "Sign-in success at or above the previous level for two weeks",
+        "No open high-risk findings",
+        "No LDAP queries for 30 days"
+      ]
+    }
+  ],
+  "summary": "5 representative applications move in 3 waves ordered by dependency. Old and new sign-in run side by side, and the LDAP directory is retired last.",
+  "diagrams": [
+    {
+      "name": "waves",
+      "title": "Migration waves",
+      "mermaid": "flowchart LR\n  subgraph w0[\"Wave 1\"]\n    a00[\"Finance reporting\"]\n    a01[\"Store scheduling\"]\n    a02[\"Supplier portal\"]\n  end\n  subgraph w1[\"Wave 2\"]\n    a10[\"Warehouse management\"]\n  end\n  subgraph w2[\"Wave 3\"]\n    a20[\"Corporate LDAP directory\"]\n  end\n  w0 --> w1 --> w2"
+    }
+  ],
+  "decisions": [],
+  "assumptions": [
+    "The five applications are examples; a real inventory is needed"
+  ],
+  "coexistence": [
+    "One session across old and new applications through the broker",
+    "One-way directory synchronisation from the new source",
+    "An identity-aware proxy for applications that cannot change"
+  ],
+  "applications": [
+    {
+      "name": "Corporate LDAP directory",
+      "pattern": "Synchronise, then retire last",
+      "protocol": "LDAP",
+      "complexity": "high",
+      "depends_on": [
+        "Warehouse management",
+        "Store scheduling"
+      ],
+      "criticality": "high"
+    },
+    {
+      "name": "Supplier portal",
+      "pattern": "Move behind the federation broker, then OIDC",
+      "protocol": "SAML 2.0",
+      "complexity": "medium",
+      "depends_on": [],
+      "criticality": "high"
+    },
+    {
+      "name": "Warehouse management",
+      "pattern": "Identity-aware proxy, then OIDC at the next upgrade",
+      "protocol": "LDAP bind",
+      "complexity": "high",
+      "depends_on": [
+        "Store scheduling"
+      ],
+      "criticality": "high"
+    },
+    {
+      "name": "Store scheduling",
+      "pattern": "Replace the session layer with OIDC",
+      "protocol": "Custom sessions",
+      "complexity": "medium",
+      "depends_on": [],
+      "criticality": "medium"
+    },
+    {
+      "name": "Finance reporting",
+      "pattern": "Change configuration to the new provider",
+      "protocol": "SAML 2.0",
+      "complexity": "low",
+      "depends_on": [],
+      "criticality": "medium"
+    }
+  ],
+  "open_questions": [
+    "Which applications have no vendor support?"
+  ],
+  "decommissioning": [
+    "Watch for remaining queries",
+    "Block new connections",
+    "Archive the evidence",
+    "Remove servers and service accounts"
+  ],
+  "recommendations": [
+    {
+      "key": "MOD-1",
+      "evidence": [
+        {
+          "kind": "source",
+          "note": "",
+          "section": "Migration order",
+          "source_id": "NORTHSTAR-REF"
+        }
+      ],
+      "rationale": "Switching off LDAP earlier would break systems that still bind to it.",
+      "statement": "Move applications in dependency order and retire the directory last.",
+      "confidence": "high",
+      "requirement_keys": [
+        "BR-05",
+        "TR-03"
+      ]
+    },
+    {
+      "key": "MOD-2",
+      "evidence": [
+        {
+          "kind": "source",
+          "note": "",
+          "section": "Migration",
+          "source_id": "NIST-800-207"
+        }
+      ],
+      "rationale": "It adds modern sign-in without touching old code. It does not fix weak authorization inside the application.",
+      "statement": "Use an identity-aware proxy where an application cannot be changed.",
+      "confidence": "medium",
+      "requirement_keys": [
+        "BR-02",
+        "BR-06",
+        "TR-01",
+        "TR-03"
+      ]
+    },
+    {
+      "key": "MOD-3",
+      "evidence": [
+        {
+          "kind": "source",
+          "note": "",
+          "section": "Migration order",
+          "source_id": "NORTHSTAR-REF"
+        }
+      ],
+      "rationale": "A rollback that has not been kept ready does not work when needed.",
+      "statement": "Keep the old sign-in configured for 30 days after each move.",
+      "confidence": "medium",
+      "requirement_keys": [
+        "BR-05",
+        "TR-03"
+      ]
+    }
+  ]
+}

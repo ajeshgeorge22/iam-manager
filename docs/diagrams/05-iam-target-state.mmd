@@ -1,0 +1,46 @@
+flowchart TB
+  subgraph pop["Identity populations"]
+    wf["Workforce<br/>corporate, store, supply chain"]
+    cu["Customers"]
+    pa["Suppliers and partners"]
+    nh["Workloads and AI agents"]
+  end
+  subgraph gov["Identity governance"]
+    hr["HR source of truth"]
+    iga["Lifecycle, access reviews, SoD"]
+  end
+  subgraph authn["Authentication and federation"]
+    wfidp["Workforce identity provider"]
+    ciam["Customer identity provider"]
+    fed["Partner federation broker<br/>OIDC, SAML"]
+    spire["Workload identity issuer<br/>SPIFFE"]
+  end
+  subgraph authz["Authorization"]
+    pap["Policy authoring and approval"]
+    pdp["Policy decision points<br/>OPA"]
+  end
+  subgraph priv["Privileged access and trust"]
+    pam["JIT elevation, break-glass"]
+    pki["PKI and secrets"]
+  end
+  subgraph res["Resources"]
+    api["APIs and gateways"]
+    saas["SaaS and modern apps"]
+    leg["Legacy LDAP and SAML apps<br/>behind coexistence proxy"]
+    infra["Cloud and data platforms"]
+  end
+  hr --> iga
+  iga -->|SCIM| wfidp
+  iga -->|SCIM| saas
+  wf --> wfidp
+  cu --> ciam
+  pa --> fed
+  nh --> spire
+  wfidp & ciam & fed & spire -->|"short-lived, audience-bound credentials"| api
+  wfidp --> saas
+  wfidp --> leg
+  pap -->|signed bundles| pdp
+  api -->|decision request| pdp
+  wf -->|admins only| pam --> infra
+  pki --> spire
+  pki --> pam

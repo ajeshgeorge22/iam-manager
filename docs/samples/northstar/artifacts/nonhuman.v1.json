@@ -1,0 +1,150 @@
+{
+  "risks": [
+    {
+      "title": "An agent is tricked into misusing access it legitimately has",
+      "impact": "high",
+      "likelihood": "high",
+      "mitigation": "Narrow scope, approval for high-impact actions, anomaly alerts"
+    }
+  ],
+  "summary": "Each of the agents get individual, attested identities with a named owner, narrow scope and expiry. None share an identity, and one switch stops any of them.",
+  "diagrams": [
+    {
+      "name": "agent-access",
+      "title": "How an agent gets access",
+      "mermaid": "flowchart LR\n  a[\"AI agent\"] -->|attestation| s[\"Workload identity issuer\"]\n  a -->|JWT-SVID| i[\"Identity provider\"]\n  i -->|short-lived token| a\n  a --> api[\"API\"] --> p{{\"Policy decision point\"}}\n  p --> r[(\"Agent registry\")]"
+    }
+  ],
+  "decisions": [
+    {
+      "key": "access_token_minutes",
+      "value": "5",
+      "reason": "Limits the use of a stolen agent token."
+    }
+  ],
+  "assumptions": [
+    "Agents run in containers that can be attested"
+  ],
+  "kill_switch": [
+    "Setting the registry status to revoked denies the next request",
+    "Deleting the workload entry stops new credentials",
+    "Existing tokens expire within five minutes",
+    "An owner leaving suspends the agent"
+  ],
+  "audit_fields": [
+    "agent identity",
+    "person represented",
+    "action and resource",
+    "policy version",
+    "decision and reason",
+    "trace id"
+  ],
+  "agent_classes": [
+    {
+      "name": "Stock replenishment agent",
+      "allowed": [
+        "inventory.read for assigned stores"
+      ],
+      "purpose": "Reads stock and proposes orders",
+      "credential": "Attested SVID exchanged for a short-lived access token",
+      "delegation": "Token names the person and the agent",
+      "owner_role": "Regional inventory lead",
+      "shared_identity": false,
+      "identity_pattern": "spiffe://northstar.example/agent/<name>",
+      "credential_ttl_minutes": 5
+    },
+    {
+      "name": "Customer support assistant",
+      "allowed": [
+        "order.read for that customer"
+      ],
+      "purpose": "Answers order questions",
+      "credential": "Attested SVID exchanged for a short-lived access token",
+      "delegation": "Acts only for the signed-in customer",
+      "owner_role": "Customer service lead",
+      "shared_identity": false,
+      "identity_pattern": "spiffe://northstar.example/agent/<name>",
+      "credential_ttl_minutes": 5
+    },
+    {
+      "name": "Internal service",
+      "allowed": [
+        "Named routes only"
+      ],
+      "purpose": "Calls other services",
+      "credential": "X.509 SVID for mutual TLS",
+      "delegation": "None",
+      "owner_role": "Service team lead",
+      "shared_identity": false,
+      "identity_pattern": "spiffe://northstar.example/service/<name>",
+      "credential_ttl_minutes": 60
+    }
+  ],
+  "open_questions": [
+    "Which agents may act with no person present?"
+  ],
+  "token_exchange": [
+    "The agent proves its identity with an attested JWT-SVID",
+    "The identity provider issues a token for one audience and scope",
+    "For delegated work the token names the person as subject and the agent as actor"
+  ],
+  "recommendations": [
+    {
+      "key": "NHI-1",
+      "evidence": [
+        {
+          "kind": "source",
+          "note": "",
+          "section": "Workload identity",
+          "source_id": "SPIFFE"
+        }
+      ],
+      "rationale": "A shared identity makes it impossible to limit, trace or stop one agent.",
+      "statement": "Give every agent its own attested workload identity and forbid shared service accounts.",
+      "confidence": "high",
+      "requirement_keys": [
+        "TR-02",
+        "TR-03"
+      ]
+    },
+    {
+      "key": "NHI-2",
+      "evidence": [
+        {
+          "kind": "source",
+          "note": "",
+          "section": "Identity and privilege abuse",
+          "source_id": "OWASP-ASI"
+        }
+      ],
+      "rationale": "Revocation then takes effect on the next request instead of at token expiry.",
+      "statement": "Check the agent registry on every decision, not only when a token is issued.",
+      "confidence": "high",
+      "requirement_keys": [
+        "TR-02"
+      ]
+    },
+    {
+      "key": "NHI-3",
+      "evidence": [
+        {
+          "kind": "source",
+          "note": "",
+          "section": "Delegation and impersonation",
+          "source_id": "RFC-8693"
+        }
+      ],
+      "rationale": "Impersonation hides who acted.",
+      "statement": "Use token exchange so that delegated work names both the person and the agent.",
+      "confidence": "high",
+      "requirement_keys": [
+        "BR-01",
+        "BR-03",
+        "BR-06",
+        "TR-01",
+        "TR-02",
+        "TR-03"
+      ]
+    }
+  ]
+}

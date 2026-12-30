@@ -1,0 +1,43 @@
+# Nothing here is secret. Secrets are read from Kubernetes Secrets that you create first; see docs/operations/deployment.md.
+images:
+  backend: { repository: iam-architect/backend, tag: "0.1.0" }   # use a digest in production
+  web: { repository: iam-architect/web, tag: "0.1.0" }
+  opa: { repository: openpolicyagent/opa, tag: 1.23.2-static }
+imagePullSecrets: []
+
+publicUrl: https://iam-architect.example.com
+oidc:
+  issuer: https://identity.example.com/realms/northstar
+  jwksUrl: https://identity.example.com/realms/northstar/protocol/openid-connect/certs
+llm: { provider: scripted }   # or: anthropic, with ANTHROPIC_API_KEY in the worker secret
+
+# The Docker-based sandbox of the local setup is not deployed here, because it needs the container host's socket.
+# Without a sandbox, candidate policies cannot be tested and the workflow stops safely instead of continuing.
+sandboxUrl: http://sandbox-runner.iam-sandbox:8000
+
+# Public half of the bundle signing key. The private half is in the promoter secret as private.pem.
+bundlePublicKey: ""
+
+secrets:            # name of an existing Secret for each service; every key becomes an environment variable
+  api: iam-architect-api            # DATABASE_URL REDIS_URL SANDBOX_KEY PROMOTER_KEY
+  worker: iam-architect-worker      # DATABASE_URL CHECKPOINT_URL REDIS_URL SANDBOX_KEY [ANTHROPIC_API_KEY]
+  promoter: iam-architect-promoter  # DATABASE_URL REDIS_URL PROMOTER_KEY
+  signing: iam-architect-signing    # private.pem, mounted as a file
+  web: iam-architect-web            # REDIS_URL WEB_CLIENT_SECRET
+  migrate: iam-architect-migrate    # DATABASE_URL CHECKPOINT_URL (table owner)
+
+services:
+  api: { replicas: 2, port: 8000, cpu: 250m, memory: 384Mi, limit: 768Mi, probe: /ready }
+  worker: { replicas: 2, port: 9000, cpu: 500m, memory: 1Gi, limit: 2Gi, probe: /metrics }
+  promoter: { replicas: 1, port: 8000, cpu: 100m, memory: 192Mi, limit: 384Mi, probe: /health }
+  web: { replicas: 2, port: 3000, cpu: 100m, memory: 192Mi, limit: 512Mi, probe: /login }
+opa: { replicas: 2, cpu: 100m, memory: 128Mi, limit: 256Mi }
+
+bundleStorage: 100Mi
+ingress: { enabled: false, className: "", tlsSecret: "" }
+
+networkPolicy:
+  enabled: true
+  # Where PostgreSQL, Redis, the identity provider, the sandbox and a live model are. Narrow this to your addresses.
+  egressCidrs: ["10.0.0.0/8"]
+  ingressNamespace: ingress-nginx

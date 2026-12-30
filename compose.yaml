@@ -1,0 +1,378 @@
+# Start with: python scripts/dev.py up
+name: iam-architect
+
+x-logging: &logging { driver: json-file, options: { max-size: 5m, max-file: "2" } }
+x-safe: &safe
+  restart: unless-stopped
+  logging: *logging
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+x-backend: &backend
+  <<: *safe
+  image: iam-architect/backend
+  read_only: true
+  tmpfs: ["/tmp:size=64m"]
+x-backend-env: &backend-env
+  REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+  LLM_PROVIDER: ${LLM_PROVIDER:-scripted}
+  SCRIPTED_DELAY_SECONDS: ${SCRIPTED_DELAY_SECONDS:-1.5}
+  OTLP_ENDPOINT: ${OTLP_ENDPOINT:-}
+x-lab-base: &lab-base
+  <<: *safe
+  profiles: [lab]
+  read_only: true
+  tmpfs: ["/tmp:size=32m"]
+  networks: [lab]
+x-lab-app: &lab-app
+  <<: *lab-base
+  image: iam-architect/lab
+  build: { context: ., dockerfile: lab/Dockerfile, target: runtime }
+  healthcheck: { test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health')"], interval: 10s, timeout: 8s, retries: 20 }
+  depends_on: { lab-setup: { condition: service_healthy }, keycloak: { condition: service_healthy } }
+x-python-health: &python-health { interval: 10s, timeout: 5s, retries: 12, start_period: 20s }
+
+services:
+  keys:
+    build: { context: ., dockerfile: backend/Dockerfile, target: runtime }
+    image: iam-architect/backend
+    user: "0"
+    command: python generate_keys.py
+    network_mode: none
+    volumes: ["bundle-key:/keys/bundle", "opa-config:/keys/opa", "spire-keys:/keys/spire", "opa-state:/state", "bundles:/bundles"]
+
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD}
+      DB_OWNER_PASSWORD: ${DB_OWNER_PASSWORD}
+      DB_API_PASSWORD: ${DB_API_PASSWORD}
+      DB_WORKER_PASSWORD: ${DB_WORKER_PASSWORD}
+      DB_PROMOTER_PASSWORD: ${DB_PROMOTER_PASSWORD}
+      DB_LAB_PASSWORD: ${DB_LAB_PASSWORD}
+      DB_KEYCLOAK_PASSWORD: ${DB_KEYCLOAK_PASSWORD}
+      DB_VAULT_PASSWORD: ${DB_VAULT_PASSWORD}
+    volumes: ["postgres:/var/lib/postgresql/data", "./infra/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d iam -h 127.0.0.1"], interval: 5s, retries: 20 }
+    networks: [data]
+
+  redis:
+    <<: *safe
+    image: redis:7.4-alpine
+    user: redis
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --maxmemory 128mb --maxmemory-policy volatile-lru --save ''"]
+    environment: { REDIS_PASSWORD: "${REDIS_PASSWORD}" }
+    healthcheck: { test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep PONG"], interval: 5s, retries: 10 }
+    networks: [data]
+
+  keycloak:
+    image: keycloak/keycloak:26.8.4
+    restart: unless-stopped
+    logging: *logging
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${DB_KEYCLOAK_PASSWORD}
+      KC_HOSTNAME: http://localhost:8080
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+      DEMO_PASSWORD: ${DEMO_PASSWORD}
+      WEB_CLIENT_SECRET: ${WEB_CLIENT_SECRET}
+      STORE_CLIENT_SECRET: ${STORE_CLIENT_SECRET}
+      LIFECYCLE_CLIENT_SECRET: ${LIFECYCLE_CLIENT_SECRET}
+      JAVA_OPTS_KC_HEAP: -Xms128m -Xmx512m
+    volumes: ["./infra/keycloak:/opt/keycloak/data/import:ro"]
+    ports: ["127.0.0.1:8080:8080"]
+    healthcheck: { test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000; printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3; grep -q UP <&3"], interval: 10s, timeout: 5s, retries: 30, start_period: 40s }
+    depends_on: { postgres: { condition: service_healthy } }
+    networks: [edge, data, lab]
+
+  migrate:
+    <<: *backend
+    restart: "no"
+    command: python -m iam_architect.db.setup
+    environment:
+      <<: *backend-env
+      DATABASE_URL: postgresql+psycopg://iam_owner:${DB_OWNER_PASSWORD}@postgres:5432/iam
+      CHECKPOINT_URL: postgresql://iam_owner:${DB_OWNER_PASSWORD}@postgres:5432/iam?options=-csearch_path%3Dgraph
+    depends_on: { postgres: { condition: service_healthy } }
+    networks: [data]
+
+  promoter:
+    <<: *backend
+    command: uvicorn iam_architect.promoter.main:app --host 0.0.0.0 --port 8000 --no-access-log
+    environment:
+      <<: *backend-env
+      SERVICE_NAME: promoter
+      DATABASE_URL: postgresql+psycopg://iam_promoter:${DB_PROMOTER_PASSWORD}@postgres:5432/iam
+      PROMOTER_KEY: ${PROMOTER_KEY}
+    volumes: ["bundle-key:/keys/bundle:ro", "bundles:/bundles"]
+    healthcheck: { <<: *python-health, test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health')"] }
+    depends_on: { keys: { condition: service_completed_successfully }, migrate: { condition: service_completed_successfully } }
+    networks: [data]
+
+  opa:
+    <<: *safe
+    image: openpolicyagent/opa:1.23.2-static
+    user: "10001:10001"
+    read_only: true
+    command: ["run", "--server", "--addr=0.0.0.0:8181", "--log-level=error", "--authorization=basic", "--config-file=/config/config.yaml", "/policies/platform/authz.rego", "/policies/design_rules/rules.rego", "/policies/system/authz.rego"]
+    volumes: ["./policies:/policies:ro", "opa-config:/config:ro", "opa-state:/state"]
+    depends_on: { promoter: { condition: service_healthy } }
+    networks: [data, lab]
+
+  api:
+    <<: *backend
+    environment:
+      <<: *backend-env
+      SERVICE_NAME: api
+      DATABASE_URL: postgresql+psycopg://iam_api:${DB_API_PASSWORD}@postgres:5432/iam
+      SANDBOX_KEY: ${SANDBOX_KEY}
+      PROMOTER_KEY: ${PROMOTER_KEY}
+      LAB_KEY: ${LAB_KEY}
+    healthcheck: { <<: *python-health, test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/ready')"] }
+    depends_on: { opa: { condition: service_started }, redis: { condition: service_healthy }, keycloak: { condition: service_healthy } }
+    networks: [data, web]
+
+  worker:
+    <<: *backend
+    command: python -m iam_architect.worker
+    environment:
+      <<: *backend-env
+      SERVICE_NAME: worker
+      DATABASE_URL: postgresql+psycopg://iam_worker:${DB_WORKER_PASSWORD}@postgres:5432/iam
+      CHECKPOINT_URL: postgresql://iam_worker:${DB_WORKER_PASSWORD}@postgres:5432/iam?options=-csearch_path%3Dgraph
+      SANDBOX_KEY: ${SANDBOX_KEY}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    stop_grace_period: 15s
+    healthcheck: { <<: *python-health, test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:9000/metrics')"] }
+    depends_on: { opa: { condition: service_started }, redis: { condition: service_healthy }, migrate: { condition: service_completed_successfully } }
+    # "edge" is the only way out, and only a live language model needs it.
+    networks: [data, edge]
+
+  sandbox-job:
+    image: iam-architect/sandbox-job
+    build: { context: ., dockerfile: sandbox/job/Dockerfile }
+    entrypoint: ["true"]
+    network_mode: none
+
+  sandbox-runner:
+    image: iam-architect/sandbox-runner
+    build: { context: ., dockerfile: sandbox/Dockerfile }
+    restart: unless-stopped
+    logging: *logging
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    group_add: ["0"]
+    environment: { SANDBOX_KEY: "${SANDBOX_KEY}" }
+    # Access to the Docker socket equals control of the Docker host. This service is the only one
+    # in the core profile that has it, and it accepts nothing but signed, fixed templates.
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+    depends_on: { sandbox-job: { condition: service_completed_successfully } }
+    networks: [data]
+
+  web:
+    <<: *safe
+    image: iam-architect/web
+    build: { context: frontend }
+    read_only: true
+    tmpfs: ["/tmp:size=32m", "/app/.next/cache:size=64m,uid=1000"]
+    environment:
+      API_URL: http://api:8000
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/1
+      OIDC_ISSUER: http://localhost:8080/realms/northstar
+      OIDC_INTERNAL_URL: http://keycloak:8080/realms/northstar
+      WEB_CLIENT_SECRET: ${WEB_CLIENT_SECRET}
+      PUBLIC_URL: http://localhost:3000
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: { api: { condition: service_healthy } }
+    networks: [edge, web, data]
+
+  # --- Identity lab: python scripts/dev.py up --lab ---------------------------------------
+
+  spire-server:
+    <<: *lab-base
+    image: ghcr.io/spiffe/spire-server:1.16.1
+    user: "0"
+    command: ["-config", "/conf/server.conf"]
+    volumes: ["./lab/spire:/conf:ro", "spire-keys:/keys/spire:ro", "spire-server:/data", "spire-admin:/run/spire/admin"]
+    healthcheck: { test: ["CMD", "/opt/spire/bin/spire-server", "healthcheck", "-socketPath", "/run/spire/admin/api.sock"], interval: 5s, timeout: 5s, retries: 20 }
+    depends_on: { keys: { condition: service_completed_successfully } }
+
+  spire-agent:
+    <<: *lab-base
+    image: ghcr.io/spiffe/spire-agent:1.16.1
+    user: "0"
+    command: ["-config", "/conf/agent.conf"]
+    # It must see the processes of other containers and ask Docker about them. That makes it as powerful as Docker itself.
+    pid: host
+    volumes: ["./lab/spire:/conf:ro", "spire-keys:/keys/spire:ro", "spire-agent:/data", "spire-workload:/run/spire/workload", "/var/run/docker.sock:/var/run/docker.sock"]
+    healthcheck: { test: ["CMD", "/opt/spire/bin/spire-agent", "healthcheck", "-socketPath", "/run/spire/workload/agent.sock"], interval: 5s, timeout: 5s, retries: 20 }
+    depends_on: { spire-server: { condition: service_healthy } }
+
+  spire-oidc:
+    <<: *lab-base
+    image: ghcr.io/spiffe/oidc-discovery-provider:1.16.1
+    user: "0"
+    command: ["-config", "/conf/oidc.conf"]
+    volumes: ["./lab/spire:/conf:ro", "spire-admin:/run/spire/admin"]
+    depends_on: { spire-server: { condition: service_healthy } }
+
+  vault:
+    <<: *lab-base
+    image: hashicorp/vault:2.2.3
+    user: vault
+    # Development mode: unsealed, in memory, no TLS. Everything in it is recreated by lab-setup.
+    entrypoint: ["vault", "server", "-dev", "-dev-no-store-token", "-dev-listen-address=0.0.0.0:8200"]
+    environment: { VAULT_DEV_ROOT_TOKEN_ID: "${VAULT_DEV_TOKEN}", VAULT_ADDR: "http://127.0.0.1:8200" }
+    healthcheck: { test: ["CMD", "vault", "status"], interval: 5s, retries: 20 }
+    networks: [lab, data]
+
+  lab-setup:
+    <<: *lab-base
+    image: iam-architect/lab-setup
+    build: { context: ., dockerfile: lab/Dockerfile, target: setup }
+    user: "0"
+    command: python -m lab.setup
+    environment:
+      VAULT_TOKEN: ${VAULT_DEV_TOKEN}
+      DB_VAULT_PASSWORD: ${DB_VAULT_PASSWORD}
+      LAB_DATABASE_URL: postgresql://iam_lab:${DB_LAB_PASSWORD}@postgres:5432/lab
+    volumes: ["spire-admin:/run/spire/admin"]
+    healthcheck: { test: ["CMD", "test", "-f", "/tmp/ready"], interval: 3s, retries: 40 }
+    depends_on: { spire-server: { condition: service_healthy }, spire-oidc: { condition: service_started }, vault: { condition: service_healthy }, migrate: { condition: service_completed_successfully } }
+    networks: [lab, data]
+
+  inventory-api:
+    <<: *lab-app
+    command: uvicorn lab.inventory:app --host 0.0.0.0 --port 8000 --no-access-log
+    volumes: ["spire-workload:/run/spire/workload:ro"]
+    networks: [lab, data]
+
+  replenishment-agent:
+    <<: *lab-app
+    command: uvicorn lab.agent:app --host 0.0.0.0 --port 8000 --no-access-log
+    volumes: ["spire-workload:/run/spire/workload:ro"]
+
+  # Identical to the service above except for its name. SPIRE has no entry for it.
+  unregistered-agent:
+    <<: *lab-app
+    command: uvicorn lab.agent:app --host 0.0.0.0 --port 8000 --no-access-log
+    volumes: ["spire-workload:/run/spire/workload:ro"]
+
+  lifecycle:
+    <<: *lab-app
+    command: uvicorn lab.lifecycle:app --host 0.0.0.0 --port 8000 --no-access-log
+    environment: { LAB_KEY: "${LAB_KEY}", LIFECYCLE_CLIENT_SECRET: "${LIFECYCLE_CLIENT_SECRET}" }
+
+  lab-runner:
+    <<: *lab-app
+    command: uvicorn lab.runner:app --host 0.0.0.0 --port 8000 --no-access-log
+    environment:
+      LAB_KEY: ${LAB_KEY}
+      STORE_CLIENT_SECRET: ${STORE_CLIENT_SECRET}
+      IAM_DATABASE_URL: postgresql://iam_lab:${DB_LAB_PASSWORD}@postgres:5432/iam
+    networks: [lab, data]
+
+  store-portal:
+    <<: *lab-app
+    command: uvicorn lab.store_portal:app --host 0.0.0.0 --port 8000 --no-access-log
+    environment: { STORE_CLIENT_SECRET: "${STORE_CLIENT_SECRET}" }
+    ports: ["127.0.0.1:3001:8000"]
+    networks: [lab, edge]
+
+  supplier-portal:
+    <<: *lab-app
+    command: uvicorn lab.supplier_portal:app --host 0.0.0.0 --port 8000 --no-access-log
+    ports: ["127.0.0.1:3002:8000"]
+    networks: [lab, edge]
+
+  # --- Observability: python scripts/dev.py up --observe ----------------------------------
+
+  otel-collector:
+    <<: *safe
+    profiles: [observe]
+    image: otel/opentelemetry-collector:0.132.0
+    command: ["--config=/conf/collector.yaml"]
+    volumes: ["./infra/observability:/conf:ro"]
+    networks: [data, observe]
+
+  tempo:
+    <<: *safe
+    profiles: [observe]
+    image: grafana/tempo:2.8.2
+    command: ["-config.file=/conf/tempo.yaml"]
+    volumes: ["./infra/observability:/conf:ro", "tempo:/var/tempo"]
+    networks: [observe]
+
+  prometheus:
+    <<: *safe
+    profiles: [observe]
+    image: prom/prometheus:v3.5.0
+    command: ["--config.file=/etc/prometheus/prometheus.yaml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=7d"]
+    volumes: ["./infra/observability:/etc/prometheus:ro", "prometheus:/prometheus"]
+    networks: [data, observe]
+
+  grafana:
+    <<: *safe
+    profiles: [observe]
+    image: grafana/grafana:12.1.1
+    environment: { GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_PASSWORD}", GF_ANALYTICS_REPORTING_ENABLED: "false", GF_ANALYTICS_CHECK_FOR_UPDATES: "false", GF_PLUGINS_PREINSTALL_DISABLED: "true", GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/dashboard.json }
+    volumes:
+      - ./infra/observability/datasources.yaml:/etc/grafana/provisioning/datasources/all.yaml:ro
+      - ./infra/observability/dashboards.yaml:/etc/grafana/provisioning/dashboards/all.yaml:ro
+      - ./infra/observability/dashboard.json:/etc/grafana/dashboards/dashboard.json:ro
+      - grafana:/var/lib/grafana
+    ports: ["127.0.0.1:3003:3000"]
+    networks: [observe, edge]
+
+  tests:
+    <<: *backend
+    restart: "no"
+    profiles: [test]
+    image: iam-architect/tests
+    build: { context: ., dockerfile: backend/Dockerfile, target: test }
+    command: pytest -q
+    environment:
+      <<: *backend-env
+      SERVICE_NAME: tests
+      DATABASE_URL: postgresql+psycopg://iam_owner:${DB_OWNER_PASSWORD}@postgres:5432/iam
+      API_DATABASE_URL: postgresql+psycopg://iam_api:${DB_API_PASSWORD}@postgres:5432/iam
+      WORKER_DATABASE_URL: postgresql+psycopg://iam_worker:${DB_WORKER_PASSWORD}@postgres:5432/iam
+      DEMO_PASSWORD: ${DEMO_PASSWORD}
+      WEB_CLIENT_SECRET: ${WEB_CLIENT_SECRET}
+      SANDBOX_KEY: ${SANDBOX_KEY}
+      PROMOTER_KEY: ${PROMOTER_KEY}
+      LAB_KEY: ${LAB_KEY}
+      LIFECYCLE_CLIENT_SECRET: ${LIFECYCLE_CLIENT_SECRET}
+    volumes: ["test-output:/output"]
+    networks: [data, web, lab]
+
+networks:
+  edge: {}
+  web: { internal: true }
+  data: { internal: true }
+  lab: { internal: true }
+  observe: { internal: true }
+
+volumes:
+  postgres:
+  bundle-key:
+  opa-config:
+  opa-state:
+  bundles:
+  spire-keys:
+  spire-server:
+  spire-agent:
+  spire-admin:
+  spire-workload:
+  tempo:
+  prometheus:
+  grafana:
+  test-output:

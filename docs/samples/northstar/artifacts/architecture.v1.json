@@ -1,0 +1,238 @@
+{
+  "risks": [
+    {
+      "title": "The identity provider becomes a single point of failure",
+      "impact": "high",
+      "likelihood": "low",
+      "mitigation": "Run it in two regions, test failover, keep break-glass accounts"
+    }
+  ],
+  "domains": [
+    {
+      "name": "Workforce",
+      "assurance": "AAL2, AAL3 for administrators",
+      "directory": "Cloud directory fed by HR",
+      "population": "50,000 associates across 2,000 locations",
+      "identity_provider": "Workforce identity provider"
+    },
+    {
+      "name": "Customers",
+      "assurance": "AAL1 to browse, AAL2 to pay or change details",
+      "directory": "Separate customer directory",
+      "population": "Online and in-store customers",
+      "identity_provider": "Customer identity provider"
+    },
+    {
+      "name": "Suppliers and partners",
+      "assurance": "Set in the federation agreement",
+      "directory": "Sponsored guest records",
+      "population": "10,000 organisations",
+      "identity_provider": "Their own provider through a federation broker"
+    },
+    {
+      "name": "Workloads and AI agents",
+      "assurance": "Attested, short-lived credentials",
+      "directory": "Agent registry with a named owner",
+      "population": "All software identities",
+      "identity_provider": "SPIFFE workload identity issuer"
+    }
+  ],
+  "roadmap": [
+    {
+      "name": "Foundation",
+      "outcomes": [
+        "Authoritative source agreed",
+        "Workforce provider live",
+        "Decision logging on"
+      ],
+      "quarters": 2,
+      "depends_on": [],
+      "start_quarter": 1
+    },
+    {
+      "name": "Passwordless workforce",
+      "outcomes": [
+        "Administrators first, then stores",
+        "Passwords removed from primary sign-in"
+      ],
+      "quarters": 3,
+      "depends_on": [
+        "Foundation"
+      ],
+      "start_quarter": 2
+    },
+    {
+      "name": "Central authorization",
+      "outcomes": [
+        "Priority APIs use the policy decision point"
+      ],
+      "quarters": 4,
+      "depends_on": [
+        "Foundation"
+      ],
+      "start_quarter": 3
+    },
+    {
+      "name": "Workload and agent identity",
+      "outcomes": [
+        "Agent registry",
+        "Stored service credentials retired"
+      ],
+      "quarters": 4,
+      "depends_on": [
+        "Central authorization"
+      ],
+      "start_quarter": 4
+    },
+    {
+      "name": "Legacy retirement",
+      "outcomes": [
+        "LDAP and custom sessions switched off"
+      ],
+      "quarters": 6,
+      "depends_on": [
+        "Passwordless workforce"
+      ],
+      "start_quarter": 5
+    }
+  ],
+  "summary": "One identity fabric with separate domains for workforce, customers, suppliers and partners, workloads and AI agents. Each domain signs in differently, and every request reaches the same policy decision point.",
+  "diagrams": [
+    {
+      "name": "target-state",
+      "title": "Target state",
+      "mermaid": "flowchart LR\n  d0[\"Workforce\"] --> idp0[\"Workforce identity provider\"] --> api\n  d1[\"Customers\"] --> idp1[\"Customer identity provider\"] --> api\n  d2[\"Suppliers and partners\"] --> idp2[\"Their own provider through a federation broker\"] --> api\n  d3[\"Workloads and AI agents\"] --> idp3[\"SPIFFE workload identity issuer\"] --> api\n  api[\"APIs and applications\"] --> pdp{{\"Policy decision point\"}}\n  pdp --> log[(\"Decision log\")]"
+    }
+  ],
+  "decisions": [
+    {
+      "key": "access_token_minutes",
+      "value": "10",
+      "reason": "Balances revocation speed against load on the provider."
+    }
+  ],
+  "principles": [
+    "Verify every request; network location grants nothing",
+    "One authoritative source for each identity",
+    "Short-lived, audience-bound credentials",
+    "Central policy, local enforcement",
+    "People approve security-sensitive changes"
+  ],
+  "assumptions": [
+    "HR data is accurate enough to be the workforce source",
+    "Stores keep working if the wide-area network fails for short periods"
+  ],
+  "current_state": [
+    "Several directories hold overlapping accounts (assumed)",
+    "Applications make their own access decisions (assumed)",
+    "LDAP and SAML applications remain in service"
+  ],
+  "open_questions": [
+    "Which regions have data residency rules?"
+  ],
+  "recommendations": [
+    {
+      "key": "ARC-1",
+      "evidence": [
+        {
+          "kind": "source",
+          "note": "",
+          "section": "Migration order",
+          "source_id": "NORTHSTAR-REF"
+        }
+      ],
+      "rationale": "A compromise or configuration error in one population then does not reach the others.",
+      "statement": "Keep customer, workforce, partner and workload identities in separate domains.",
+      "confidence": "high",
+      "requirement_keys": [
+        "BR-01",
+        "BR-02",
+        "BR-06",
+        "BR-07"
+      ]
+    },
+    {
+      "key": "ARC-2",
+      "evidence": [
+        {
+          "kind": "source",
+          "note": "",
+          "section": "Principles",
+          "source_id": "NIST-800-207"
+        }
+      ],
+      "rationale": "Separating decision from enforcement makes rules testable and consistent.",
+      "statement": "Send every access decision to a central policy decision point with enforcement next to each resource.",
+      "confidence": "high",
+      "requirement_keys": [
+        "BR-04",
+        "BR-06",
+        "TR-01",
+        "TR-03"
+      ]
+    },
+    {
+      "key": "ARC-3",
+      "evidence": [
+        {
+          "kind": "source",
+          "note": "",
+          "section": "Migration order",
+          "source_id": "NORTHSTAR-REF"
+        }
+      ],
+      "rationale": "A single cut-over across this many locations could not be rolled back.",
+      "statement": "Deliver in overlapping stages that each reduce risk by themselves.",
+      "confidence": "medium",
+      "requirement_keys": [
+        "BR-01",
+        "BR-05",
+        "TR-03"
+      ]
+    },
+    {
+      "key": "ARC-4",
+      "evidence": [
+        {
+          "kind": "source",
+          "note": "",
+          "section": "AI agents",
+          "source_id": "NORTHSTAR-REF"
+        }
+      ],
+      "rationale": "Central policy still works, because decisions need attributes from one region at a time.",
+      "statement": "Keep identity records and logs in the region where they were collected, and share only pseudonymous identifiers between regions.",
+      "confidence": "medium",
+      "requirement_keys": [
+        "BR-08"
+      ]
+    }
+  ],
+  "trust_boundaries": [
+    {
+      "name": "Device to identity provider",
+      "control": "Phishing-resistant authenticator and device signal",
+      "crossing": "Sign-in"
+    },
+    {
+      "name": "Application to API",
+      "control": "Issuer, audience, expiry and policy check",
+      "crossing": "Access token"
+    },
+    {
+      "name": "Partner to enterprise",
+      "control": "Signed metadata, sponsored guest record, limited scope",
+      "crossing": "Federated assertion"
+    },
+    {
+      "name": "Workload to workload",
+      "control": "Attested identity and explicit policy",
+      "crossing": "Mutual TLS or JWT-SVID"
+    }
+  ],
+  "federation_patterns": [
+    "OIDC with PKCE for new applications",
+    "SAML through the broker until retired",
+    "Inbound partner federation with just-in-time guest records"
+  ]
+}

@@ -1,0 +1,1 @@
+Role: authorization architect. Write a complete Rego v1 policy in package retail.authz that defines `decision` as an object with `allow` and `reasons`, denies by default, and lets explicit denials win. The policy is tested by an invariant suite that you cannot see or change. If test failures are supplied, fix the policy, not the wording. OPA enforces the policy; you do not.

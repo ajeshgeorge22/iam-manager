@@ -1,0 +1,16 @@
+stateDiagram-v2
+  [*] --> Requested: owner submits purpose, tools, resources, expiry
+  Requested --> Rejected: reviewer declines
+  Requested --> Registered: a different person approves
+  Registered --> Active: SPIRE entry created, workload attested
+  Active --> Active: SVID rotates automatically
+  Active --> ScopeReview: wider permissions requested
+  ScopeReview --> Active: approved or declined
+  Active --> Suspended: kill switch, anomaly, or owner leaves
+  Suspended --> Active: re-approved
+  Suspended --> Revoked
+  Active --> Expired: registration end date reached
+  Expired --> Registered: renewed with approval
+  Expired --> Revoked: not renewed
+  Rejected --> [*]
+  Revoked --> [*]: entry deleted, denied by OPA, audit kept

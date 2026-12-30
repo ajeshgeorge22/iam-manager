@@ -1,0 +1,187 @@
+{
+  "risks": [
+    {
+      "title": "Recovery becomes the easiest way in",
+      "impact": "high",
+      "likelihood": "medium",
+      "mitigation": "Witnessed recovery, rate limits, alerts to the account owner"
+    },
+    {
+      "title": "Badge shared between associates",
+      "impact": "medium",
+      "likelihood": "medium",
+      "mitigation": "PIN per badge, idle limit, spot checks"
+    }
+  ],
+  "methods": [
+    {
+      "recovery": "Manager-witnessed re-enrolment with a one-time pass valid for 15 minutes",
+      "assurance": "AAL2",
+      "fallbacks": [],
+      "credential": "security_key",
+      "population": "Store associates on shared devices",
+      "how_it_works": "The associate taps a FIDO2 badge and enters a PIN. The key never leaves the badge, so nothing personal stays on the device. Removing the badge ends the session.",
+      "idle_minutes": 10,
+      "shared_device": true,
+      "session_max_minutes": 600
+    },
+    {
+      "recovery": "Second registered authenticator, then help-desk identity proofing",
+      "assurance": "AAL2",
+      "fallbacks": [
+        "second_registered_authenticator"
+      ],
+      "credential": "platform_passkey",
+      "population": "Corporate staff on managed laptops",
+      "how_it_works": "A passkey bound to the laptop is unlocked by biometric or PIN. A security key is registered as a backup on day one.",
+      "idle_minutes": 60,
+      "shared_device": false,
+      "session_max_minutes": 720
+    },
+    {
+      "recovery": "Supervised in-person re-proofing",
+      "assurance": "AAL3",
+      "fallbacks": [
+        "second_registered_authenticator"
+      ],
+      "credential": "security_key",
+      "population": "Privileged administrators",
+      "how_it_works": "A device-bound hardware key with user verification, used only from a managed device.",
+      "idle_minutes": 15,
+      "shared_device": false,
+      "session_max_minutes": 240
+    },
+    {
+      "recovery": "Verified contact, risk checks and a waiting period before sensitive actions",
+      "assurance": "AAL2",
+      "fallbacks": [],
+      "credential": "synced_passkey",
+      "population": "Customers",
+      "how_it_works": "A passkey synced by the customer's own platform, with user verification checked on every sign-in.",
+      "idle_minutes": 60,
+      "shared_device": false,
+      "session_max_minutes": 1440
+    },
+    {
+      "recovery": "Handled by the partner organisation; sponsors confirm the person",
+      "assurance": "AAL2",
+      "fallbacks": [
+        "passkey"
+      ],
+      "credential": "partner_federation",
+      "population": "Suppliers and partners",
+      "how_it_works": "Partners sign in at their own provider. Small suppliers without one use a passkey here.",
+      "idle_minutes": 30,
+      "shared_device": false,
+      "session_max_minutes": 480
+    }
+  ],
+  "summary": "Phishing-resistant sign-in for every population. On shared devices the credential travels with the person, and recovery is as strong as sign-in.",
+  "diagrams": [
+    {
+      "name": "shared-device-sign-in",
+      "title": "Sign-in on a shared device",
+      "mermaid": "sequenceDiagram\n  actor A as Associate\n  participant D as Shared device\n  participant I as Identity provider\n  participant S as Store API\n  A->>D: Tap badge\n  D->>I: Start sign-in with PKCE\n  I->>D: WebAuthn challenge\n  A->>D: Enter PIN\n  D->>I: Signed assertion\n  I->>D: Short-lived token\n  D->>S: Request with token\n  S-->>D: Stock for this store\n  A->>D: Remove badge\n  D->>I: End session"
+    }
+  ],
+  "decisions": [
+    {
+      "key": "access_token_minutes",
+      "value": "5",
+      "reason": "Short enough that ending a session takes effect quickly."
+    }
+  ],
+  "federation": [
+    {
+      "notes": "Authorization code with PKCE",
+      "party": "New web and mobile applications",
+      "protocol": "OIDC"
+    },
+    {
+      "notes": "Signed assertions through the broker, short validity, audience restriction",
+      "party": "Legacy and partner applications",
+      "protocol": "SAML 2.0"
+    }
+  ],
+  "assumptions": [
+    "Associates can carry a badge",
+    "Tills support NFC or USB readers"
+  ],
+  "lost_device": [
+    "Associate reports the loss; the manager disables the badge",
+    "All sessions and tokens for that credential end",
+    "A replacement is enrolled with a witness, and both events are audited"
+  ],
+  "oauth_flows": [
+    "authorization_code_pkce",
+    "client_credentials",
+    "token_exchange"
+  ],
+  "device_trust": [
+    "Managed devices prove enrolment with a device certificate",
+    "Shared devices run in kiosk mode and clear state between users",
+    "Personal phones never reach administrative functions"
+  ],
+  "open_questions": [
+    "How are shifts recorded, so that sessions can end with the shift?"
+  ],
+  "recommendations": [
+    {
+      "key": "AUT-1",
+      "evidence": [
+        {
+          "kind": "source",
+          "note": "",
+          "section": "Syncable authenticators",
+          "source_id": "NIST-800-63B-4"
+        }
+      ],
+      "rationale": "A shared device must not hold personal credentials, and the badge works on any till.",
+      "statement": "Give store associates a FIDO2 badge with a PIN instead of a passkey stored on the shared device.",
+      "confidence": "high",
+      "requirement_keys": [
+        "BR-01",
+        "BR-02",
+        "BR-06",
+        "BR-07"
+      ]
+    },
+    {
+      "key": "AUT-2",
+      "evidence": [
+        {
+          "kind": "source",
+          "note": "",
+          "section": "Assurance levels",
+          "source_id": "NIST-800-63B-4"
+        }
+      ],
+      "rationale": "AAL3 needs a private key that cannot be exported, which a synced passkey cannot offer.",
+      "statement": "Require device-bound keys for administrators and allow synced passkeys only up to AAL2.",
+      "confidence": "high",
+      "requirement_keys": [
+        "BR-02",
+        "BR-04"
+      ]
+    },
+    {
+      "key": "AUT-3",
+      "evidence": [
+        {
+          "kind": "assumption",
+          "note": "Common practice; no matching source was retrieved.",
+          "section": "",
+          "source_id": ""
+        }
+      ],
+      "rationale": "Those flows expose tokens or passwords and are advised against by current best practice.",
+      "statement": "Use only authorization code with PKCE for people, and remove the implicit and password flows.",
+      "confidence": "high",
+      "requirement_keys": [
+        "BR-06",
+        "TR-01",
+        "TR-03"
+      ]
+    }
+  ]
+}

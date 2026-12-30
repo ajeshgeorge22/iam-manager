@@ -1,0 +1,7 @@
+# For lab/ and scripts/. The backend has its own settings in backend/pyproject.toml.
+extend = "backend/pyproject.toml"
+
+[lint.per-file-ignores]
+# These start fixed programs (docker, spire-server) with fixed arguments, and the drills attack the local database on purpose.
+"scripts/*.py" = ["S603", "S607", "S608"]
+"lab/src/lab/setup.py" = ["S603", "S607", "S108"]

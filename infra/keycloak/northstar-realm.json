@@ -1,0 +1,254 @@
+{
+  "realm": "northstar",
+  "displayName": "IAM Architect AI",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "bruteForceProtected": true,
+  "failureFactor": 8,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 28800,
+  "defaultSignatureAlgorithm": "RS256",
+  "eventsEnabled": true,
+  "adminEventsEnabled": true,
+  "passwordPolicy": "length(12)",
+  "components": {
+    "org.keycloak.userprofile.UserProfileProvider": [
+      {
+        "providerId": "declarative-user-profile",
+        "config": {
+          "kc.user.profile.config": [
+            "{\"attributes\": [{\"name\": \"username\", \"validations\": {\"length\": {\"min\": 3, \"max\": 255}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\"]}}, {\"name\": \"email\", \"validations\": {\"email\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\"]}}, {\"name\": \"firstName\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\"]}}, {\"name\": \"lastName\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\"]}}], \"unmanagedAttributePolicy\": \"ADMIN_EDIT\"}"
+          ]
+        }
+      }
+    ]
+  },
+  "roles": {
+    "realm": [
+      {
+        "name": "architect",
+        "description": "Submits requirements and designs"
+      },
+      {
+        "name": "security_reviewer",
+        "description": "Approves or rejects designs"
+      },
+      {
+        "name": "release_manager",
+        "description": "Promotes approved policies"
+      },
+      {
+        "name": "platform_admin",
+        "description": "Runs the platform"
+      },
+      {
+        "name": "auditor",
+        "description": "Reads evidence"
+      }
+    ]
+  },
+  "users": [
+    {
+      "username": "maya",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "maya@northstar.example",
+      "firstName": "Maya",
+      "lastName": "Patel",
+      "attributes": {
+        "org": [
+          "northstar"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "architect"
+      ]
+    },
+    {
+      "username": "daniel",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "daniel@northstar.example",
+      "firstName": "Daniel",
+      "lastName": "Kim",
+      "attributes": {
+        "org": [
+          "northstar"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "security_reviewer"
+      ]
+    },
+    {
+      "username": "rosa",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "rosa@northstar.example",
+      "firstName": "Rosa",
+      "lastName": "Alvarez",
+      "attributes": {
+        "org": [
+          "northstar"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "release_manager"
+      ]
+    },
+    {
+      "username": "omar",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "omar@northstar.example",
+      "firstName": "Omar",
+      "lastName": "Haddad",
+      "attributes": {
+        "org": [
+          "northstar"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "platform_admin"
+      ]
+    },
+    {
+      "username": "ines",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "ines@northstar.example",
+      "firstName": "Ines",
+      "lastName": "Laurent",
+      "attributes": {
+        "org": [
+          "northstar"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "auditor"
+      ]
+    },
+    {
+      "username": "chris",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "chris@northstar.example",
+      "firstName": "Chris",
+      "lastName": "Contoso",
+      "attributes": {
+        "org": [
+          "contoso"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "architect",
+        "security_reviewer",
+        "auditor"
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "iam-architect-web",
+      "name": "IAM Architect AI",
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${WEB_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:3000/api/auth/callback"
+      ],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:3000/login"
+      },
+      "protocolMappers": [
+        {
+          "name": "iam-architect-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "iam-architect-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
+          "name": "org",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "org",
+            "claim.name": "org",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ],
+      "fullScopeAllowed": false
+    }
+  ],
+  "scopeMappings": [
+    {
+      "client": "iam-architect-web",
+      "roles": [
+        "architect",
+        "security_reviewer",
+        "release_manager",
+        "platform_admin",
+        "auditor"
+      ]
+    }
+  ]
+}

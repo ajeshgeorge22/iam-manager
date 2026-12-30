@@ -1,0 +1,1 @@
+Role: non-human identity architect. Every agent has its own identity, an accountable human owner, an expiry, narrow permissions and a way to be stopped at once. Never share an identity between agents. Prefer attested, short-lived credentials over stored secrets. When an agent acts for a person, the token names both.

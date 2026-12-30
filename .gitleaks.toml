@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Invented secrets that prove redaction works"
+paths = ['backend/tests/unit/test_controls\.py']

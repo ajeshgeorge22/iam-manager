@@ -1,0 +1,124 @@
+{
+  "jit": {
+    "approver": "System owner; a second person for production",
+    "conditions": [
+      "AAL3 sign-in",
+      "Managed device",
+      "Open change ticket"
+    ],
+    "max_minutes": 60
+  },
+  "risks": [
+    {
+      "title": "Break-glass accounts are used for convenience",
+      "impact": "high",
+      "likelihood": "medium",
+      "mitigation": "Alert on every use and review within a day"
+    }
+  ],
+  "secrets": [
+    "Prefer workload identity to stored secrets",
+    "Issue database credentials on demand with a one-hour life",
+    "Rotate anything that must be stored and alert on its use"
+  ],
+  "summary": "No standing administrator access. Elevation is approved, time-limited and recorded. Workload certificates live for hours and renew themselves.",
+  "diagrams": [
+    {
+      "name": "elevation",
+      "title": "Just-in-time elevation",
+      "mermaid": "flowchart LR\n  a[\"Administrator\"] -->|AAL3 and ticket| r[\"Elevation request\"] --> o{\"Owner approves?\"}\n  o -->|yes| j[\"Access for 60 minutes\"] --> e[\"Automatic removal\"]\n  o -->|no| x[\"Denied\"]\n  j --> l[(\"Session record\")]"
+    }
+  ],
+  "decisions": [],
+  "assumptions": [
+    "A hardware security module or cloud key service is available for the issuing authority"
+  ],
+  "break_glass": {
+    "storage": "Hardware keys in two separate safes",
+    "accounts": 2,
+    "alerting": true,
+    "review_hours": 24
+  },
+  "certificates": [
+    {
+      "kind": "root",
+      "name": "Offline root",
+      "renewal": "Key ceremony with two custodians",
+      "ttl_hours": 87600
+    },
+    {
+      "kind": "issuing",
+      "name": "Issuing authority",
+      "renewal": "Planned overlap of 90 days",
+      "ttl_hours": 8760
+    },
+    {
+      "kind": "workload",
+      "name": "Workload identity",
+      "renewal": "Automatic at half of its lifetime",
+      "ttl_hours": 1
+    },
+    {
+      "kind": "server",
+      "name": "Internal server",
+      "renewal": "Automatic at two thirds of its lifetime",
+      "ttl_hours": 720
+    }
+  ],
+  "open_questions": [],
+  "recommendations": [
+    {
+      "key": "PAM-1",
+      "evidence": [
+        {
+          "kind": "source",
+          "note": "",
+          "section": "Privileged access and break-glass",
+          "source_id": "NORTHSTAR-REF"
+        }
+      ],
+      "rationale": "A stolen administrator session is then worth little.",
+      "statement": "Replace standing administrator accounts with approved elevation of 60 minutes or less.",
+      "confidence": "high",
+      "requirement_keys": [
+        "BR-03",
+        "BR-04"
+      ]
+    },
+    {
+      "key": "PAM-2",
+      "evidence": [
+        {
+          "kind": "source",
+          "note": "",
+          "section": "Short lifetimes and rotation",
+          "source_id": "SPIFFE"
+        }
+      ],
+      "rationale": "Short lifetimes reduce dependence on revocation, which often fails quietly.",
+      "statement": "Issue workload certificates that last one hour and renew automatically.",
+      "confidence": "high",
+      "requirement_keys": [
+        "TR-03"
+      ]
+    },
+    {
+      "key": "PAM-3",
+      "evidence": [
+        {
+          "kind": "source",
+          "note": "",
+          "section": "Privileged access and break-glass",
+          "source_id": "NORTHSTAR-REF"
+        }
+      ],
+      "rationale": "They are needed when the identity provider itself is down.",
+      "statement": "Keep two monitored break-glass accounts outside normal sign-in.",
+      "confidence": "medium",
+      "requirement_keys": [
+        "BR-04"
+      ]
+    }
+  ],
+  "standing_privilege": false
+}

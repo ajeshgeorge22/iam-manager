@@ -1,0 +1,18 @@
+flowchart TB
+  r(["API request"]) --> t{"Token valid?<br/>issuer, audience, expiry, signature"}
+  t -->|no| d401["401"]
+  t -->|yes| ctx["Build input<br/>subject, action, resource, context"]
+  ctx --> q{"OPA reachable<br/>and answer well formed?"}
+  q -->|no| dfail["403 - fail closed, alert"]
+  q -->|yes| sod{"SoD or explicit deny?"}
+  sod -->|yes| deny["403 with reason code"]
+  sod -->|no| role{"Role grants action?<br/>RBAC"}
+  role -->|no| deny
+  role -->|yes| attr{"Tenant, store, region, owner<br/>and context match? ABAC"}
+  attr -->|no| deny
+  attr -->|yes| agent{"Caller is an AI agent?"}
+  agent -->|no| allow["Allow"]
+  agent -->|yes| del{"Registered, not revoked,<br/>inside delegated scope?"}
+  del -->|no| deny
+  del -->|yes| allow
+  allow & deny & dfail --> log[("Decision log<br/>policy version, input digest, result")]
